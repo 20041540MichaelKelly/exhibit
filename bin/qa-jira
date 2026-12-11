@@ -1,0 +1,553 @@
+#!/usr/bin/env python3
+"""qa-jira - small, dependency-free Jira Cloud REST client for Edgehound QA.
+
+Fallback for when the Atlassian MCP server isn't available, and the way to
+attach evidence files (screenshots) to issues.
+
+Environment:
+  JIRA_BASE_URL   e.g. https://yourco.atlassian.net
+  JIRA_EMAIL      your Atlassian account email
+  JIRA_API_TOKEN  API token from id.atlassian.com > Security > API tokens
+
+Every write command accepts --dry-run to print the request instead of sending it.
+"""
+import argparse
+import base64
+import json
+import mimetypes
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+
+# ----------------------------------------------------------------------------
+# HTTP
+# ----------------------------------------------------------------------------
+
+
+class JiraError(Exception):
+    pass
+
+
+def _env():
+    base = os.environ.get("JIRA_BASE_URL", "").rstrip("/")
+    email = os.environ.get("JIRA_EMAIL", "")
+    token = os.environ.get("JIRA_API_TOKEN", "")
+    missing = [n for n, v in (("JIRA_BASE_URL", base), ("JIRA_EMAIL", email), ("JIRA_API_TOKEN", token)) if not v]
+    if missing:
+        raise JiraError("Missing environment variable(s): " + ", ".join(missing) +
+                        ". See `qa-jira --help`.")
+    return base, email, token
+
+
+def request(method, path, body=None, raw=None, headers=None, dry_run=False):
+    if dry_run:
+        print(json.dumps({"method": method, "path": path,
+                          "body": body if raw is None else "<binary %d bytes>" % len(raw)},
+                         indent=2, ensure_ascii=False))
+        return None
+    base, email, token = _env()
+    url = base + path
+    auth = base64.b64encode(f"{email}:{token}".encode()).decode()
+    h = {"Authorization": "Basic " + auth, "Accept": "application/json"}
+    data = None
+    if raw is not None:
+        data = raw
+    elif body is not None:
+        data = json.dumps(body).encode()
+        h["Content-Type"] = "application/json"
+    if headers:
+        h.update(headers)
+    req = urllib.request.Request(url, data=data, method=method, headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            text = resp.read().decode("utf-8", "replace")
+            return json.loads(text) if text.strip() else {}
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")
+        raise JiraError(f"{method} {path} -> HTTP {e.code}: {detail[:2000]}")
+    except urllib.error.URLError as e:
+        raise JiraError(f"{method} {path} -> {e.reason}")
+
+
+# ----------------------------------------------------------------------------
+# Markdown -> Atlassian Document Format (ADF)
+# ----------------------------------------------------------------------------
+
+_INLINE = re.compile(
+    r"(\*\*(?P<bold>.+?)\*\*)"
+    r"|(`(?P<code>[^`]+)`)"
+    r"|(\[(?P<ltext>[^\]]+)\]\((?P<lurl>[^)\s]+)\))"
+    r"|(?<![\w*])\*(?P<ital>[^*\s][^*]*?)\*(?![\w*])"
+)
+
+
+def _inline(text):
+    """Convert inline markdown (bold, italic, code, links) to ADF text nodes."""
+    nodes, pos = [], 0
+    for m in _INLINE.finditer(text):
+        if m.start() > pos:
+            nodes.append({"type": "text", "text": text[pos:m.start()]})
+        if m.group("bold") is not None:
+            for n in _inline(m.group("bold")):
+                n.setdefault("marks", []).append({"type": "strong"})
+                nodes.append(n)
+        elif m.group("code") is not None:
+            nodes.append({"type": "text", "text": m.group("code"), "marks": [{"type": "code"}]})
+        elif m.group("ltext") is not None:
+            nodes.append({"type": "text", "text": m.group("ltext"),
+                          "marks": [{"type": "link", "attrs": {"href": m.group("lurl")}}]})
+        elif m.group("ital") is not None:
+            nodes.append({"type": "text", "text": m.group("ital"), "marks": [{"type": "em"}]})
+        pos = m.end()
+    if pos < len(text):
+        nodes.append({"type": "text", "text": text[pos:]})
+    return [n for n in nodes if n.get("text")]
+
+
+def _para(text):
+    content = _inline(text)
+    return {"type": "paragraph", "content": content} if content else {"type": "paragraph"}
+
+
+_BULLET = re.compile(r"^(\s*)[-*+]\s+(.*)$")
+_ORDERED = re.compile(r"^(\s*)\d+[.)]\s+(.*)$")
+_HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
+_TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
+
+
+def _table(lines):
+    def cells(line):
+        line = line.strip()
+        if line.startswith("|"):
+            line = line[1:]
+        if line.endswith("|"):
+            line = line[:-1]
+        return [c.strip() for c in line.split("|")]
+
+    rows = [cells(l) for l in lines if not _TABLE_SEP.match(l)]
+    out = []
+    for i, row in enumerate(rows):
+        kind = "tableHeader" if i == 0 else "tableCell"
+        out.append({"type": "tableRow", "content": [
+            {"type": kind, "content": [_para(c)]} for c in row]})
+    return {"type": "table", "content": out}
+
+
+def md_to_adf(md):
+    lines = md.replace("\r\n", "\n").split("\n")
+    doc, i = [], 0
+    while i < len(lines):
+        line = lines[i]
+        if not line.strip():
+            i += 1
+            continue
+        if line.strip().startswith("```"):
+            lang = line.strip()[3:].strip()
+            buf, i = [], i + 1
+            while i < len(lines) and not lines[i].strip().startswith("```"):
+                buf.append(lines[i])
+                i += 1
+            i += 1
+            node = {"type": "codeBlock", "content": [{"type": "text", "text": "\n".join(buf)}] if buf else []}
+            if lang:
+                node["attrs"] = {"language": lang}
+            doc.append(node)
+            continue
+        h = _HEADING.match(line)
+        if h:
+            doc.append({"type": "heading", "attrs": {"level": len(h.group(1))},
+                        "content": _inline(h.group(2).strip())})
+            i += 1
+            continue
+        if re.match(r"^\s*(-{3,}|\*{3,})\s*$", line):
+            doc.append({"type": "rule"})
+            i += 1
+            continue
+        if line.lstrip().startswith("|") and i + 1 < len(lines) and _TABLE_SEP.match(lines[i + 1]):
+            buf = []
+            while i < len(lines) and lines[i].lstrip().startswith("|"):
+                buf.append(lines[i])
+                i += 1
+            doc.append(_table(buf))
+            continue
+        if line.startswith(">"):
+            buf = []
+            while i < len(lines) and lines[i].startswith(">"):
+                buf.append(lines[i][1:].strip())
+                i += 1
+            doc.append({"type": "blockquote", "content": [_para(" ".join(buf))]})
+            continue
+        if _BULLET.match(line) or _ORDERED.match(line):
+            ordered = bool(_ORDERED.match(line)) and not _BULLET.match(line)
+            pat = _ORDERED if ordered else _BULLET
+            items = []
+            while i < len(lines) and pat.match(lines[i]):
+                text = pat.match(lines[i]).group(2)
+                i += 1
+                # continuation lines indented under the item
+                while i < len(lines) and lines[i].startswith("   ") and not (
+                        _BULLET.match(lines[i]) or _ORDERED.match(lines[i])):
+                    text += " " + lines[i].strip()
+                    i += 1
+                item = [_para(text)]
+                # one level of nested bullets
+                sub = []
+                while i < len(lines) and _BULLET.match(lines[i]) and _BULLET.match(lines[i]).group(1):
+                    sub.append({"type": "listItem", "content": [_para(_BULLET.match(lines[i]).group(2))]})
+                    i += 1
+                if sub:
+                    item.append({"type": "bulletList", "content": sub})
+                items.append({"type": "listItem", "content": item})
+            doc.append({"type": "orderedList" if ordered else "bulletList", "content": items})
+            continue
+        buf = []
+        while i < len(lines) and lines[i].strip() and not (
+                _HEADING.match(lines[i]) or lines[i].strip().startswith("```")
+                or _BULLET.match(lines[i]) or _ORDERED.match(lines[i])
+                or lines[i].lstrip().startswith("|") or lines[i].startswith(">")):
+            buf.append(lines[i].strip())
+            i += 1
+        # keep explicit line structure inside a paragraph as hard breaks
+        content = []
+        for j, b in enumerate(buf):
+            if j:
+                content.append({"type": "hardBreak"})
+            content.extend(_inline(b))
+        doc.append({"type": "paragraph", "content": content})
+    return {"type": "doc", "version": 1, "content": doc}
+
+
+def adf_to_text(node, depth=0):
+    """Render ADF back to readable Markdown-ish text."""
+    if node is None:
+        return ""
+    if isinstance(node, str):
+        return node
+    t = node.get("type")
+    kids = node.get("content", []) or []
+    if t == "text":
+        s = node.get("text", "")
+        for mk in node.get("marks", []) or []:
+            if mk.get("type") == "strong":
+                s = f"**{s}**"
+            elif mk.get("type") == "code":
+                s = f"`{s}`"
+            elif mk.get("type") == "link":
+                s = f"[{s}]({mk.get('attrs', {}).get('href', '')})"
+        return s
+    if t == "hardBreak":
+        return "\n"
+    if t in ("mention", "emoji", "inlineCard", "status", "date"):
+        a = node.get("attrs", {})
+        return a.get("text") or a.get("shortName") or a.get("url") or a.get("timestamp") or ""
+    inner = "".join(adf_to_text(k, depth + 1) for k in kids)
+    if t == "paragraph":
+        return inner + "\n\n"
+    if t == "heading":
+        return "#" * node.get("attrs", {}).get("level", 2) + " " + inner + "\n\n"
+    if t == "codeBlock":
+        return "```\n" + inner + "\n```\n\n"
+    if t == "blockquote":
+        return "> " + inner.strip() + "\n\n"
+    if t in ("bulletList", "orderedList"):
+        out = []
+        for n, li in enumerate(kids, 1):
+            body = adf_to_text(li, depth + 1).strip().replace("\n\n", "\n")
+            bullet = f"{n}." if t == "orderedList" else "-"
+            out.append("  " * (depth // 2) + f"{bullet} {body}")
+        return "\n".join(out) + "\n\n"
+    if t == "table":
+        rows = []
+        for r in kids:
+            rows.append("| " + " | ".join(adf_to_text(c).strip().replace("\n", " ") for c in r.get("content", [])) + " |")
+        return "\n".join(rows) + "\n\n"
+    if t == "rule":
+        return "---\n\n"
+    return inner
+
+
+# ----------------------------------------------------------------------------
+# Commands
+# ----------------------------------------------------------------------------
+
+def cmd_whoami(a):
+    me = request("GET", "/rest/api/3/myself")
+    print(f"OK - authenticated as {me.get('displayName')} <{me.get('emailAddress', 'hidden')}> "
+          f"on {_env()[0]}")
+
+
+def _field_names():
+    try:
+        return {f["id"]: f["name"] for f in request("GET", "/rest/api/3/field")}
+    except JiraError:
+        return {}
+
+
+def cmd_get(a):
+    issue = request("GET", f"/rest/api/3/issue/{urllib.parse.quote(a.key)}?expand=names,renderedFields")
+    if a.json:
+        print(json.dumps(issue, indent=2, ensure_ascii=False))
+        return
+    f = issue.get("fields", {})
+    names = issue.get("names", {}) or _field_names()
+    out = []
+    out.append(f"# {issue['key']}: {f.get('summary', '')}")
+    meta = [
+        ("Type", (f.get("issuetype") or {}).get("name")),
+        ("Status", (f.get("status") or {}).get("name")),
+        ("Priority", (f.get("priority") or {}).get("name")),
+        ("Assignee", (f.get("assignee") or {}).get("displayName")),
+        ("Reporter", (f.get("reporter") or {}).get("displayName")),
+        ("Parent", (f.get("parent") or {}).get("key")),
+        ("Components", ", ".join(c["name"] for c in f.get("components") or [])),
+        ("Labels", ", ".join(f.get("labels") or [])),
+        ("Fix versions", ", ".join(v["name"] for v in f.get("fixVersions") or [])),
+        ("Created", f.get("created")), ("Updated", f.get("updated")),
+    ]
+    out += [f"- {k}: {v}" for k, v in meta if v]
+    out.append("\n## Description\n")
+    out.append(adf_to_text(f.get("description")).strip() or "_(empty)_")
+    # custom fields that look like acceptance criteria / test notes
+    for fid, val in f.items():
+        label = names.get(fid, fid)
+        if fid.startswith("customfield_") and val and re.search(r"accept|criteria|test|definition of done|\bdod\b", label, re.I):
+            text = adf_to_text(val) if isinstance(val, dict) else (val if isinstance(val, str) else json.dumps(val))
+            out.append(f"\n## {label}\n\n{text.strip()}")
+    subs = f.get("subtasks") or []
+    if subs:
+        out.append("\n## Subtasks")
+        out += [f"- {s['key']} [{s['fields']['status']['name']}] {s['fields']['summary']}" for s in subs]
+    links = f.get("issuelinks") or []
+    if links:
+        out.append("\n## Issue links")
+        for l in links:
+            if "outwardIssue" in l:
+                o, rel = l["outwardIssue"], l["type"]["outward"]
+            else:
+                o, rel = l["inwardIssue"], l["type"]["inward"]
+            out.append(f"- {rel} {o['key']} [{o['fields']['status']['name']}] {o['fields']['summary']}")
+    try:
+        rl = request("GET", f"/rest/api/3/issue/{urllib.parse.quote(a.key)}/remotelink")
+        if rl:
+            out.append("\n## Remote links")
+            out += [f"- {r['object'].get('title')}: {r['object'].get('url')}" for r in rl]
+    except JiraError:
+        pass
+    atts = f.get("attachment") or []
+    if atts:
+        out.append("\n## Attachments")
+        out += [f"- {x['filename']} ({x.get('mimeType')}, {x.get('size')} bytes)" for x in atts]
+    comments = ((f.get("comment") or {}).get("comments")) or []
+    if comments:
+        out.append(f"\n## Comments ({len(comments)})")
+        for c in comments:
+            out.append(f"\n**{(c.get('author') or {}).get('displayName')}** - {c.get('created')}\n")
+            out.append(adf_to_text(c.get("body")).strip())
+    print("\n".join(out))
+
+
+def cmd_search(a):
+    body = {"jql": a.jql, "maxResults": a.max,
+            "fields": ["summary", "status", "issuetype", "priority", "assignee", "updated", "resolution"]}
+    res = request("POST", "/rest/api/3/search/jql", body)
+    issues = res.get("issues", [])
+    if a.json:
+        print(json.dumps(issues, indent=2, ensure_ascii=False))
+        return
+    if not issues:
+        print("No issues found.")
+        return
+    print("| Key | Type | Status | Priority | Summary | Updated |")
+    print("|-----|------|--------|----------|---------|---------|")
+    for i in issues:
+        f = i["fields"]
+        print(f"| {i['key']} | {(f.get('issuetype') or {}).get('name', '')} | {(f.get('status') or {}).get('name', '')} | "
+              f"{(f.get('priority') or {}).get('name', '')} | {f.get('summary', '').replace('|', '/')} | {(f.get('updated') or '')[:10]} |")
+
+
+def _read(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def cmd_create(a):
+    fields = {"project": {"key": a.project}, "issuetype": {"name": a.type}, "summary": a.summary}
+    if a.description_file:
+        fields["description"] = md_to_adf(_read(a.description_file))
+    if a.priority:
+        fields["priority"] = {"name": a.priority}
+    if a.labels:
+        fields["labels"] = [l.strip() for l in a.labels.split(",") if l.strip()]
+    if a.components:
+        fields["components"] = [{"name": c.strip()} for c in a.components.split(",") if c.strip()]
+    if a.parent:
+        fields["parent"] = {"key": a.parent}
+    for kv in a.field or []:
+        k, _, v = kv.partition("=")
+        try:
+            fields[k] = json.loads(v)
+        except json.JSONDecodeError:
+            fields[k] = v
+    res = request("POST", "/rest/api/3/issue", {"fields": fields}, dry_run=a.dry_run)
+    if res:
+        print(f"Created {res['key']}  {_env()[0]}/browse/{res['key']}")
+
+
+def cmd_comment(a):
+    text = _read(a.file) if a.file else a.body
+    if not text:
+        raise JiraError("Provide --file or --body")
+    res = request("POST", f"/rest/api/3/issue/{urllib.parse.quote(a.key)}/comment",
+                  {"body": md_to_adf(text)}, dry_run=a.dry_run)
+    if res:
+        print(f"Commented on {a.key} (comment id {res.get('id')})")
+
+
+def cmd_attach(a):
+    files = []
+    for p in a.files:
+        with open(p, "rb") as fh:
+            files.append((os.path.basename(p), fh.read(), mimetypes.guess_type(p)[0] or "application/octet-stream"))
+    boundary = "----edgehound" + uuid.uuid4().hex
+    parts = []
+    for name, data, ctype in files:
+        parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n"
+                     f"Content-Type: {ctype}\r\n\r\n".encode() + data + b"\r\n")
+    raw = b"".join(parts) + f"--{boundary}--\r\n".encode()
+    res = request("POST", f"/rest/api/3/issue/{urllib.parse.quote(a.key)}/attachments", raw=raw,
+                  headers={"X-Atlassian-Token": "no-check",
+                           "Content-Type": f"multipart/form-data; boundary={boundary}"},
+                  dry_run=a.dry_run)
+    if res is not None:
+        print(f"Attached {', '.join(x['filename'] for x in res)} to {a.key}")
+
+
+def cmd_link(a):
+    # Jira semantics: inwardIssue <inward phrase> outwardIssue. For "Relates" direction doesn't matter.
+    body = {"type": {"name": a.type}, "inwardIssue": {"key": a.from_key}, "outwardIssue": {"key": a.to_key}}
+    res = request("POST", "/rest/api/3/issueLink", body, dry_run=a.dry_run)
+    if res is not None:
+        print(f"Linked {a.from_key} -> {a.to_key} ({a.type})")
+
+
+def cmd_remote_link(a):
+    body = {"object": {"url": a.url, "title": a.title or a.url}}
+    res = request("POST", f"/rest/api/3/issue/{urllib.parse.quote(a.key)}/remotelink", body, dry_run=a.dry_run)
+    if res is not None:
+        print(f"Added remote link to {a.key}: {a.url}")
+
+
+def cmd_dev(a):
+    """Best effort: Jira development panel (needs GitHub for Jira app). Internal API; may change."""
+    issue = request("GET", f"/rest/api/3/issue/{urllib.parse.quote(a.key)}?fields=summary")
+    iid = issue["id"]
+    found = False
+    for dtype in ("pullrequest", "branch", "repository"):
+        try:
+            res = request("GET", f"/rest/dev-status/latest/issue/detail?issueId={iid}&applicationType=GitHub&dataType={dtype}")
+        except JiraError as e:
+            print(f"(dev-status {dtype} unavailable: {str(e)[:120]})")
+            continue
+        for d in res.get("detail", []):
+            for pr in d.get("pullRequests", []):
+                found = True
+                print(f"- PR [{pr.get('status')}] {pr.get('name')} - {pr.get('url')} ({pr.get('source', {}).get('branch')} -> {pr.get('destination', {}).get('branch')})")
+            for br in d.get("branches", []):
+                found = True
+                print(f"- Branch {br.get('name')} - {br.get('url')}")
+            for repo in d.get("repositories", []):
+                for c in repo.get("commits", []):
+                    found = True
+                    print(f"- Commit {c.get('displayId')} {c.get('message', '').splitlines()[0] if c.get('message') else ''} - {c.get('url')}")
+    if not found:
+        print("No development info found (the GitHub for Jira app may not be installed). Try `qa-context " + a.key + "`.")
+
+
+def cmd_adf(a):
+    print(json.dumps(md_to_adf(_read(a.file)), indent=2, ensure_ascii=False))
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="qa-jira", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("whoami", help="check credentials").set_defaults(fn=cmd_whoami)
+
+    s = sub.add_parser("get", help="read an issue (fields, AC, comments, links)")
+    s.add_argument("key")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_get)
+
+    s = sub.add_parser("search", help="JQL search")
+    s.add_argument("jql")
+    s.add_argument("--max", type=int, default=20)
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_search)
+
+    s = sub.add_parser("create", help="create an issue from a Markdown description")
+    s.add_argument("--project", required=True)
+    s.add_argument("--type", default="Bug")
+    s.add_argument("--summary", required=True)
+    s.add_argument("--description-file")
+    s.add_argument("--priority")
+    s.add_argument("--labels", help="comma separated")
+    s.add_argument("--components", help="comma separated")
+    s.add_argument("--parent", help="parent/epic key (team-managed projects or subtasks)")
+    s.add_argument("--field", action="append", help="extra field: id=value or id=<json>")
+    s.add_argument("--dry-run", action="store_true")
+    s.set_defaults(fn=cmd_create)
+
+    s = sub.add_parser("comment", help="add a Markdown comment")
+    s.add_argument("key")
+    s.add_argument("--file")
+    s.add_argument("--body")
+    s.add_argument("--dry-run", action="store_true")
+    s.set_defaults(fn=cmd_comment)
+
+    s = sub.add_parser("attach", help="attach files (e.g. screenshots)")
+    s.add_argument("key")
+    s.add_argument("files", nargs="+")
+    s.add_argument("--dry-run", action="store_true")
+    s.set_defaults(fn=cmd_attach)
+
+    s = sub.add_parser("link", help="link two issues")
+    s.add_argument("from_key")
+    s.add_argument("to_key")
+    s.add_argument("--type", default="Relates", help="link type name, e.g. Relates, Blocks, Cloners, Duplicate")
+    s.add_argument("--dry-run", action="store_true")
+    s.set_defaults(fn=cmd_link)
+
+    s = sub.add_parser("remote-link", help="add a web link (e.g. a GitHub PR) to an issue")
+    s.add_argument("key")
+    s.add_argument("url")
+    s.add_argument("--title")
+    s.add_argument("--dry-run", action="store_true")
+    s.set_defaults(fn=cmd_remote_link)
+
+    s = sub.add_parser("dev", help="PRs/branches/commits from the Jira dev panel (best effort)")
+    s.add_argument("key")
+    s.set_defaults(fn=cmd_dev)
+
+    s = sub.add_parser("adf", help="preview the Jira (ADF) conversion of a Markdown file")
+    s.add_argument("file")
+    s.set_defaults(fn=cmd_adf)
+
+    a = p.parse_args(argv)
+    try:
+        a.fn(a)
+    except JiraError as e:
+        print(f"qa-jira: {e}", file=sys.stderr)
+        return 1
+    except FileNotFoundError as e:
+        print(f"qa-jira: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

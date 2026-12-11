@@ -1,0 +1,51 @@
+{
+  "name": "edgehound",
+  "displayName": "Edgehound QA",
+  "version": "1.0.0",
+  "description": "An autonomous QA team for Claude Code: maps Jira tickets, GitHub PRs and code into one picture, hunts edge cases with Playwright, files evidence-backed Jira bugs and locks fixes in with regression tests.",
+  "author": {
+    "name": "Michael Kelly",
+    "url": "https://github.com/20041540MichaelKelly"
+  },
+  "repository": "https://github.com/20041540MichaelKelly/edgehound",
+  "license": "MIT",
+  "keywords": [
+    "qa",
+    "testing",
+    "playwright",
+    "jira",
+    "github",
+    "edge-cases",
+    "e2e",
+    "exploratory-testing"
+  ],
+  "network": {
+    "hosts": [
+      "mcp.atlassian.com",
+      "*.atlassian.net",
+      "api.github.com",
+      "github.com",
+      "registry.npmjs.org"
+    ]
+  },
+  "userConfig": {
+    "default_jira_project": {
+      "type": "string",
+      "title": "Default Jira project key",
+      "description": "Project that new bug tickets go into when the source ticket doesn't say (e.g. WEB). Leave blank to be asked.",
+      "default": ""
+    },
+    "app_base_url": {
+      "type": "string",
+      "title": "App under test (base URL)",
+      "description": "Default URL to explore, e.g. http://localhost:3000 or a staging URL. Leave blank to be asked or to auto-detect from the repo.",
+      "default": ""
+    },
+    "auto_file_tickets": {
+      "type": "boolean",
+      "title": "File Jira tickets without asking",
+      "description": "If off (recommended), Edgehound shows ticket drafts and waits for your OK before creating anything in Jira.",
+      "default": false
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "edgehound",
+  "description": "Edgehound QA - an autonomous QA agent team for Claude Code (Playwright + Jira + GitHub).",
+  "owner": {
+    "name": "Michael Kelly",
+    "url": "https://github.com/20041540MichaelKelly"
+  },
+  "plugins": [
+    {
+      "name": "edgehound",
+      "source": "./",
+      "description": "Maps Jira + GitHub + code into one picture, hunts edge cases with Playwright, files evidence-backed Jira bugs, writes regression tests.",
+      "category": "testing",
+      "tags": ["qa", "playwright", "jira", "github"]
+    }
+  ]
+}

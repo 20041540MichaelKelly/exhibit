@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# qa-context - gather the git/GitHub side of a Jira ticket (or a PR) as Markdown.
+#
+# Usage:
+#   qa-context <JIRA-KEY> [--repo owner/name] [--path /path/to/clone]
+#   qa-context --pr <number|url> [--repo owner/name]
+#
+# Uses local git (if run inside a clone) and the GitHub CLI `gh` (if installed
+# and authenticated). Missing tools are reported, not fatal.
+set -uo pipefail
+
+KEY=""; PR=""; REPO=""; REPO_PATH="."
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --pr) PR="${2:-}"; shift 2 ;;
+    --repo) REPO="${2:-}"; shift 2 ;;
+    --path) REPO_PATH="${2:-}"; shift 2 ;;
+    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    *) KEY="$1"; shift ;;
+  esac
+done
+
+if [[ -z "$KEY" && -z "$PR" ]]; then
+  echo "usage: qa-context <JIRA-KEY> | --pr <number|url>  [--repo owner/name] [--path dir]" >&2
+  exit 2
+fi
+
+have() { command -v "$1" >/dev/null 2>&1; }
+HAVE_GH=0; have gh && gh auth status >/dev/null 2>&1 && HAVE_GH=1
+IN_GIT=0; git -C "$REPO_PATH" rev-parse --is-inside-work-tree >/dev/null 2>&1 && IN_GIT=1
+
+if [[ -z "$REPO" && $HAVE_GH -eq 1 && $IN_GIT -eq 1 ]]; then
+  REPO=$(cd "$REPO_PATH" && gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || true)
+fi
+REPO_ARGS=(); [[ -n "$REPO" ]] && REPO_ARGS=(--repo "$REPO")
+
+echo "# qa-context ${KEY:-PR $PR}"
+echo
+echo "- Repo: ${REPO:-unknown}   - Local clone: $([[ $IN_GIT -eq 1 ]] && (cd "$REPO_PATH" && pwd) || echo 'not in a git repo')   - gh: $([[ $HAVE_GH -eq 1 ]] && echo authenticated || echo 'not available')"
+echo
+
+pr_detail() {
+  local n="$1"
+  echo "### PR $n"
+  gh pr view "$n" "${REPO_ARGS[@]}" --json number,title,url,state,author,headRefName,baseRefName,mergedAt,isDraft,reviewDecision,labels,body \
+    -q '"- **#\(.number) \(.title)** [\(.state)\(if .isDraft then ", draft" else "" end)] by \(.author.login) - \(.url)\n- Branch: `\(.headRefName)` -> `\(.baseRefName)`  Merged: \(.mergedAt // "no")  Review: \(.reviewDecision // "none")\n- Labels: \([.labels[].name] | join(", "))\n- Jira keys mentioned: " + ([(.title + " " + .headRefName + " " + (.body // "")) | scan("[A-Z][A-Z0-9]+-[0-9]+")] | unique | join(", "))' 2>/dev/null \
+    || echo "- (could not read PR $n)"
+  echo "- Checks:"
+  gh pr checks "$n" "${REPO_ARGS[@]}" 2>/dev/null | awk -F'\t' '{printf "  - %s: %s\n", $1, $2}' | head -40 || echo "  - (none / unavailable)"
+  echo "- Files changed:"
+  gh pr view "$n" "${REPO_ARGS[@]}" --json files -q '.files[] | "  - `\(.path)` (+\(.additions)/-\(.deletions))"' 2>/dev/null | head -200
+  echo
+}
+
+if [[ -n "$PR" ]]; then
+  if [[ $HAVE_GH -eq 0 ]]; then echo "gh is not installed/authenticated: run \`gh auth login\`."; exit 1; fi
+  pr_detail "$PR"
+  exit 0
+fi
+
+echo "## Branches mentioning $KEY"
+if [[ $IN_GIT -eq 1 ]]; then
+  lower=$(echo "$KEY" | tr '[:upper:]' '[:lower:]')
+  out=$(git -C "$REPO_PATH" branch -a --list "*${KEY}*" "*${lower}*" 2>/dev/null | sed 's/^[* ]*/- /' | sort -u)
+  [[ -n "$out" ]] && echo "$out" || echo "- none found locally (try \`git fetch --all\`)"
+else
+  echo "- (not in a git repo)"
+fi
+echo
+
+echo "## Commits mentioning $KEY (all branches)"
+if [[ $IN_GIT -eq 1 ]]; then
+  out=$(git -C "$REPO_PATH" log --all -i --grep "$KEY" --date=short --pretty='- `%h` %ad %an: %s' 2>/dev/null | head -50)
+  [[ -n "$out" ]] && echo "$out" || echo "- none"
+  echo
+  echo "### Files touched by those commits"
+  files=$(git -C "$REPO_PATH" log --all -i --grep "$KEY" --name-only --pretty=format: 2>/dev/null | grep -v '^$' | sort | uniq -c | sort -rn | head -60)
+  [[ -n "$files" ]] && echo "$files" | awk '{c=$1; $1=""; printf "- `%s` (%s commits)\n", substr($0,2), c}' || echo "- none"
+else
+  echo "- (not in a git repo)"
+fi
+echo
+
+echo "## Pull requests mentioning $KEY"
+if [[ $HAVE_GH -eq 1 ]]; then
+  nums=$(gh pr list "${REPO_ARGS[@]}" --state all --search "$KEY" --limit 30 --json number -q '.[].number' 2>/dev/null)
+  if [[ -z "$nums" ]]; then
+    echo "- none found in ${REPO:-this repo}. Try: \`gh search prs $KEY --owner <org>\`"
+  else
+    for n in $nums; do pr_detail "$n"; done
+  fi
+else
+  echo "- gh not available: run \`gh auth login\` for PR lookups"
+fi
