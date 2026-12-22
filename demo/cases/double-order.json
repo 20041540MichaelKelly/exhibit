@@ -1,0 +1,54 @@
+{
+  "id": "double-order",
+  "title": "Pressing Pay now twice makes two orders",
+  "before": { "ref": "main" },
+  "after": { "ref": "fix/double-order" },
+  "serve": { "command": "node server.mjs" },
+  "criteria": [{ "id": "AC1", "text": "One booking makes one order, however often Pay now is pressed" }],
+  "checks": [
+    {
+      "id": "two-at-once", "title": "The same booking sent twice at once makes one order", "role": "fix", "criterion": "AC1",
+      "kind": "http",
+      "steps": [
+        { "path": "/orders", "headers": { "idempotency-key": "booking-1" }, "json": { "name": "Aoife", "qty": 2 }, "times": 2, "parallel": true },
+        { "name": "afterwards", "path": "/orders" }
+      ],
+      "symptom": [{ "that": "body.count", "is": 2 }],
+      "expect": [{ "that": "body.count", "is": 1 }, { "that": "body.sold", "is": 2 }]
+    },
+    {
+      "id": "double-click", "title": "A double click in the browser makes one order", "role": "fix", "criterion": "AC1", "covers": ["E-2cd65"],
+      "kind": "page", "path": "/", "viewport": [1280, 800],
+      "steps": [{ "fill": ["#name", "Aoife"] }, { "dblclick": "#pay" }, { "waitFor": "#message:not(:empty)" }, { "wait": 100 }, { "goto": "/orders" }],
+      "symptom": [{ "that": "text", "of": "body", "contains": "\"count\":2" }],
+      "expect": [{ "that": "text", "of": "body", "contains": "\"count\":1," }]
+    },
+    {
+      "id": "two-people", "title": "Two different people still get an order each", "role": "guard",
+      "kind": "http",
+      "steps": [
+        { "path": "/orders", "headers": { "idempotency-key": "a" }, "json": { "name": "Aoife", "qty": 2 } },
+        { "path": "/orders", "headers": { "idempotency-key": "b" }, "json": { "name": "Tomasz", "qty": 1 } },
+        { "path": "/orders" }
+      ],
+      "expect": [{ "that": "body.count", "is": 2 }]
+    },
+    {
+      "id": "no-tickets", "title": "Zero tickets is still refused", "role": "guard", "covers": ["E-dfc4f", "E-7c857"],
+      "kind": "http", "steps": [{ "path": "/orders", "json": { "name": "Aoife", "qty": 0 } }],
+      "expect": [{ "that": "status", "is": 422 }]
+    },
+    {
+      "id": "second-booking", "title": "The same person can book again without reloading the page", "role": "guard",
+      "kind": "page", "path": "/", "viewport": [1280, 800],
+      "steps": [{ "fill": ["#name", "Aoife"] }, { "click": "#pay" }, { "waitFor": "text=number 1" }, { "fill": ["#qty", "4"] }, { "click": "#pay" }, { "wait": 200 }, { "goto": "/orders" }],
+      "expect": [{ "that": "text", "of": "body", "contains": "\"count\":2" }]
+    },
+    {
+      "id": "no-connection", "title": "If the connection drops, the person is told", "role": "guard", "covers": ["E-efebf"],
+      "kind": "page", "path": "/", "viewport": [1280, 800], "mock": [{ "url": "**/orders", "abort": true }],
+      "steps": [{ "fill": ["#name", "Aoife"] }, { "click": "#pay" }, { "wait": 200 }],
+      "expect": [{ "that": "text", "of": "#message", "not": "" }]
+    }
+  ]
+}

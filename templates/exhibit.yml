@@ -1,0 +1,44 @@
+# Copy to .github/workflows/exhibit.yml in the repository you want checked.
+# Runs every case file that a pull request adds or changes, on the old and the new code.
+name: Exhibit
+on:
+  pull_request:
+    types: [ready_for_review, opened, synchronize]
+    paths: ['.exhibit/cases/**']
+permissions:
+  contents: read
+jobs:
+  prove:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/checkout@v4
+        with:
+          repository: 20041540MichaelKelly/exhibit
+          path: .exhibit-tool
+          # While Exhibit is a private repository, add a read-only token for it as a secret:
+          token: ${{ secrets.EXHIBIT_TOKEN || github.token }}
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+        working-directory: .exhibit-tool
+      # If your cases use "link": ["node_modules"], install them here: npm ci
+      - name: Prove
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          fork=$(git merge-base "$BASE" "$HEAD"); code=0
+          git diff -z --name-only --diff-filter=AMR "$fork" "$HEAD" -- '.exhibit/cases/*.json' > "$RUNNER_TEMP/cases"
+          while IFS= read -r -d '' f; do
+            out="$RUNNER_TEMP/exhibit/$(basename "$f" .json)"
+            node .exhibit-tool/src/cli.mjs prove "$f" --before "$fork" --after "$HEAD" --out "$out" || code=1
+            [ ! -f "$out/report.md" ] || cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
+          done < "$RUNNER_TEMP/cases"
+          exit $code
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: exhibit, path: '${{ runner.temp }}/exhibit', if-no-files-found: ignore }

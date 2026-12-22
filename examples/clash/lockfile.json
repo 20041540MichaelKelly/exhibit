@@ -1,0 +1,26 @@
+{
+  "id": "clash-lockfile",
+  "title": "A conflict in yarn.lock hides a discount that two pull requests both apply",
+  "before": { "ref": "d0d2424^" },
+  "after": { "ref": "d0d2424" },
+  "criteria": [{ "id": "AC1", "text": "Conflicts in package.json and lockfiles no longer stop the other checks" }],
+  "checks": [
+    {
+      "id": "double-discount", "title": "The doubled discount is found even though yarn.lock conflicts", "role": "fix", "criterion": "AC1",
+      "kind": "command", "run": "sh \"$EXHIBIT_CASE_DIR/two-prs.sh\"",
+      "symptom": [{ "that": "json.pairs[0].status", "is": "text-conflict" }],
+      "expect": [{ "that": "json.pairs[0].status", "is": "behavior-conflict" }, { "that": "json.pairs[0].behaviorConflicts[0].kind", "is": "duplicate" }]
+    },
+    {
+      "id": "no-false-alarm", "title": "Without the second discount, no clash is reported", "role": "fix", "criterion": "AC1",
+      "kind": "command", "run": "sh \"$EXHIBIT_CASE_DIR/two-prs.sh\"", "env": { "SAME": "1" },
+      "symptom": [{ "that": "json.pairs[0].status", "is": "text-conflict" }],
+      "expect": [{ "that": "json.pairs[0].status", "not": "text-conflict" }, { "that": "json.pairs[0].behaviorConflicts", "missing": true }]
+    },
+    {
+      "id": "own-tests", "title": "The quick tests that were there before still pass", "role": "guard",
+      "kind": "command", "run": "go test -short -count=1 ./...", "expect": [{ "that": "exit", "is": 0 }, { "that": "stdout", "matches": "^ok\\s" }]
+    }
+  ],
+  "notTested": [{ "what": "Other lockfiles, such as package-lock.json and pnpm-lock.yaml", "why": "This case only uses yarn.lock." }]
+}

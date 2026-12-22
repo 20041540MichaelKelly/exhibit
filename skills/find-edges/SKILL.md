@@ -1,0 +1,26 @@
+---
+description: Find the edge cases a code change raises and rank them by risk. Use when asked what could break, what to test, for edge cases of a diff, pull request or feature, or before writing a case for exhibit.
+argument-hint: "[branch or pull request]"
+---
+
+# Find edge cases
+
+Start with the change, not with a generic list.
+
+1. **Run `exhibit edges`** (add `--after WORKTREE` for uncommitted work). It reads the diff and asks a question for each risky kind of line. It is pattern matching: treat it as the least you must answer. It cannot see what is *missing* from the diff.
+2. **Ask what the diff does not show:**
+   - Who else calls this? Search for every use of what changed.
+   - Is the same rule written down somewhere else: the browser and the server, the API and the export, the email and the page?
+   - What was there before this change? Old rows, saved drafts, cached pages, links in old emails, the previous version of the app still running during a deploy.
+   - Which error is not handled? A study of 198 failures in large systems traced 92% of the catastrophic ones to errors that were signalled and then handled badly. Make each error happen.
+3. **Walk these seven** (James Bach's SFDIPOT) and write one line for each, even if it is "does not apply because":
+   structure, function, data, interfaces, platform, operations, time.
+4. **For anything with a number or a length**, take the limit from the code, the database and the ticket. If they disagree, that is your first finding. Test one below, on it, one above.
+5. **When options combine** (role, plan, device, flag), do not test everything and do not guess. Put them in a file and run `exhibit pairs factors.json`. NIST found most failures come from one or two factors together, and hardly any need more than a few. Go beyond pairs only for money and safety.
+   ```json
+   { "role": ["guest", "member"], "device": ["phone", "desktop"], "flag": [true, false], "never": [{ "role": "guest", "flag": true }] }
+   ```
+6. **For anything on screen**, check the ways pages usually break: text overlapping, something on top of something else, text cut off, a missing image, sideways scrolling. Widths: 320, and one pixel either side of each breakpoint. Then 200% zoom, a very long word, keyboard only, dark mode.
+7. **Rank them.** For each: how likely, how bad, who notices. High means money, lost data, access, or someone unable to finish.
+
+Give back a table: edge case, why this change raises it, risk, and how it will be answered (a check, or "not tested" with a reason). Every line needs a reason that points at this code. If a line would be true of any app, cut it.

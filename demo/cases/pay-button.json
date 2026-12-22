@@ -1,0 +1,33 @@
+{
+  "id": "pay-button",
+  "title": "On a small phone, the total bar covers the Pay now button",
+  "before": { "ref": "main" },
+  "after": { "ref": "fix/pay-button" },
+  "serve": { "command": "node server.mjs" },
+  "criteria": [{ "id": "AC1", "text": "On a phone, Pay now can always be seen and pressed" }],
+  "checks": [
+    {
+      "id": "small-phone", "title": "Pay now is clear of the total bar at 320 px", "role": "fix", "criterion": "AC1",
+      "kind": "page", "path": "/", "viewport": [320, 568], "steps": [{ "scrollTo": 9999 }], "region": "main",
+      "symptom": [{ "that": "overlaps", "of": "#pay", "with": ".bar", "is": true }],
+      "expect": [{ "that": "covered", "of": "#pay", "is": false }, { "that": "overlaps", "of": "#pay", "with": ".bar", "is": false }]
+    },
+    {
+      "id": "press-it", "title": "Someone on that phone can book", "role": "guard", "criterion": "AC1",
+      "kind": "page", "path": "/", "viewport": [320, 568],
+      "steps": [{ "fill": ["#name", "Seán Ó Briain"] }, { "scrollTo": 9999 }, { "click": "#pay" }, { "waitFor": "#message:not(:empty)" }],
+      "expect": [{ "that": "text", "of": "#message", "is": "Booked. Your order is number 1." }]
+    },
+    {
+      "id": "breakpoint-600", "title": "At 600 px wide, the last width that changes", "role": "guard", "covers": ["E-3120b"],
+      "kind": "page", "path": "/", "viewport": [600, 568], "steps": [{ "scrollTo": 9999 }],
+      "expect": [{ "that": "covered", "of": "#pay", "is": false }, { "that": "overflowX", "is": 0 }]
+    },
+    {
+      "id": "breakpoint-601", "title": "At 601 px, nothing moved", "role": "guard", "covers": ["E-3120b"],
+      "kind": "page", "path": "/", "viewport": [601, 800], "same": true
+    },
+    { "id": "desktop", "title": "On a desktop, nothing moved", "role": "guard", "kind": "page", "path": "/", "viewport": [1280, 800], "same": true }
+  ],
+  "notTested": [{ "what": "Safari on an iPhone", "why": "Only Chromium was used, and Safari's own toolbar changes the height of the page." }]
+}

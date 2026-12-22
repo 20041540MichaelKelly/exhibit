@@ -1,0 +1,33 @@
+{
+  "id": "group-of-ten",
+  "title": "Ten people do not get the group discount",
+  "before": { "ref": "main" },
+  "after": { "ref": "fix/group-of-ten" },
+  "serve": { "command": "node server.mjs" },
+  "criteria": [{ "id": "AC1", "text": "A group of ten sees and pays €85.50, not €95.00" }],
+  "checks": [
+    {
+      "id": "own-test", "title": "The test that came with the fix: twelve people get 10% off", "role": "fix",
+      "kind": "http", "steps": [{ "path": "/orders", "json": { "name": "Choir", "qty": 12 } }],
+      "symptom": [{ "that": "body.cents", "is": 11400 }],
+      "expect": [{ "that": "body.cents", "is": 10260 }]
+    },
+    {
+      "id": "charged", "title": "Ten people are charged €85.50", "role": "fix", "criterion": "AC1",
+      "kind": "http", "steps": [{ "path": "/orders", "json": { "name": "Choir", "qty": 10 } }],
+      "symptom": [{ "that": "body.cents", "is": 9500 }],
+      "expect": [{ "that": "body.cents", "is": 8550 }]
+    },
+    {
+      "id": "shown", "title": "Ten people are shown €85.50 before they pay", "role": "fix", "criterion": "AC1",
+      "kind": "page", "path": "/", "viewport": [390, 700], "steps": [{ "fill": ["#qty", "10"] }], "region": ".bar",
+      "symptom": [{ "that": "text", "of": "#total", "is": "€95.00" }],
+      "expect": [{ "that": "text", "of": "#total", "is": "€85.50" }]
+    },
+    {
+      "id": "nine", "title": "Nine people still pay full price", "role": "guard",
+      "kind": "http", "steps": [{ "path": "/orders", "json": { "name": "Choir", "qty": 9 } }],
+      "expect": [{ "that": "body.cents", "is": 8550 }]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "id": "last-seat",
+  "title": "Two people can sometimes both buy the last seat",
+  "before": { "ref": "main" },
+  "after": { "ref": "fix/last-seat" },
+  "serve": { "command": "node server.mjs", "env": { "SEATS": "3" } },
+  "criteria": [{ "id": "AC1", "text": "The cinema never sells more seats than it has" }],
+  "checks": [
+    {
+      "id": "race", "title": "People buying together never get more than the three seats", "role": "fix", "criterion": "AC1",
+      "intermittent": true, "runs": 12,
+      "kind": "command", "server": true, "run": "node \"$EXHIBIT_CASE_DIR/crowd.mjs\"",
+      "symptom": [{ "that": "json.sold", "gt": 3 }],
+      "expect": [{ "that": "json.sold", "is": 3 }]
+    },
+    {
+      "id": "turned-away", "title": "The person who misses out is told why", "role": "guard", "covers": ["E-dfc4f"],
+      "kind": "http", "steps": [{ "path": "/orders", "json": { "name": "Aoife", "qty": 3 } }, { "path": "/orders", "json": { "name": "Tomasz", "qty": 1 } }],
+      "expect": [{ "that": "status", "is": 409 }, { "that": "body.error", "is": "Those seats have just gone." }]
+    }
+  ],
+  "notTested": [{ "what": "Two copies of the server running at once", "why": "Seats are held in memory, so this fix only works for one copy." }]
+}
