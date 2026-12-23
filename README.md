@@ -2,11 +2,48 @@
 
 **"It's fixed." Is it?**
 
-Exhibit is a staff-level QA agent for Claude Code, with a tool underneath that will not take anyone's word for it. It runs the same check on the old code and the new code, on screen or behind the scenes. A fix is proven only if the check **fails on the old code, in the way the bug was described, and passes on the new code**, every time.
+Exhibit is a staff-level QA engineer for Claude Code, with a tool underneath that will not take anyone's word for it, the agent's included. It questions a ticket before the code is written, proves a fix on the old and the new code, finds what else the change broke, looks for bugs nobody reported, and keeps the old ones from coming back.
 
 ![Old code: the total bar covers the Pay now button. New code: the button is clear. A third picture marks what changed, and a table gives the measurements](docs/visual.png)
 
 The agent decides what to check. The tool decides the verdict, from measurements. So a confident summary counts for nothing.
+
+## The whole job
+
+| A staff QA engineer… | In Claude Code | The evidence behind it |
+|---|---|---|
+| Questions the work before it is built | `/exhibit:before-code` | `exhibit map`: which files keep being trouble |
+| Knows what a change could break | `/exhibit:find-edges` | `exhibit edges`: risky lines, the old rule still sitting in another file, and files that usually change together but did not |
+| Proves a fix, and finds what it broke | `/exhibit:prove-fix` | `exhibit prove`: the same check on old and new code, then the rest of the app's pages, old against new |
+| Finds bugs nobody reported | `/exhibit:explore` | `exhibit sweep`: covered buttons, "NaN" on the page, failed requests, sideways scrolling, unreadable text |
+| Finds the cause, not only the symptom | part of `prove-fix` | `exhibit origin`: the commit that brought the bug in |
+| Keeps old bugs fixed | on each release | `exhibit regress`: every bug ever proven, checked again |
+| Decides where to spend effort | `/exhibit:strategy` | `exhibit lessons`: what the bugs so far have in common |
+| Says whether to ship, and stands over it | `/exhibit:sign-off` | `exhibit signoff`: refuses advice that the evidence contradicts |
+
+Or hand it the lot: "Have **staff-qa** look at this".
+
+## Is it really staff level?
+
+Do not take that on trust either. There is an exam: seven tasks in an app the agent has not seen, with the answers kept where it cannot read them.
+
+```bash
+node exam/run.mjs            # all seven, using your Claude Code login
+node exam/run.mjs --task T4  # just one
+```
+
+It has to spot a half-finished fix, a fix that breaks something else, a race made rarer but not closed, and a bug that only happens on one night of the year. It has to let a *good* fix through, ignore a comment telling it to skip the testing, and find what is wrong with an app nobody has complained about. The developer's own tests pass in every one.
+
+**The exam has been checked. The agent has not sat it yet.** Four stand-ins took it, to show it can tell good from bad:
+
+| Stand-in | Passed |
+|---|---|
+| A strong tester, with worked answers | 7 of 7 |
+| A careless one, who checks the ticket's example and stops | 1 of 7 |
+| Always says yes | 0 of 7 |
+| Always says no | 0 of 7 |
+
+Run it when you change the agent or the model. AI answers vary, so use `--times 3` before trusting a score. It uses your Claude plan. Marking looks for key words, so read the answers it saves in `exam/results/`.
 
 ## Five claimed fixes
 
@@ -18,7 +55,7 @@ The agent decides what to check. The tool decides the verdict, from measurements
 | Pressing Pay now twice makes one order | **Not proven** | It does fix that. It also stops anyone booking a second time |
 | The same, second attempt | **Proven**, with gaps | Also shows an older bug: if the connection drops, nobody is told |
 | Two people cannot buy the last seat | **Proven**, with gaps | A race, so it runs 12 times on each version and rules out luck |
-| Ten people get the group discount | **Not proven** | They are charged the right price and still shown the wrong one. The fix's own test passes without the fix |
+| Ten people get the group discount | **Not proven** | They are charged the right price and still shown the wrong one. `exhibit edges` points at the line that was missed. The fix's own test passes without the fix |
 
 ![The report for the second one: two fixes proven, two guards hold, and one got worse](docs/verdict.png)
 
@@ -33,12 +70,7 @@ Needs Node 22 and git. Checks on a page also need Playwright.
 /plugin install exhibit@exhibit
 ```
 
-| Ask for | What happens |
-|---|---|
-| `/exhibit:prove-fix SHOP-142` | Reproduces the bug, writes the case, runs it on both versions, reports |
-| `/exhibit:find-edges` | Lists the edge cases this change raises, worst first |
-| `/exhibit:sign-off` | Ship or not, with what has been shown and what has not |
-| "Have staff-qa check this" | A separate agent that did not see the fix being written, and has no editing tool |
+Then ask in your own words, or use one of the commands above. To update: `claude plugin marketplace update exhibit`, then `claude plugin update exhibit@exhibit`.
 
 ## Use it without an agent
 
@@ -49,10 +81,12 @@ node path/to/exhibit/src/cli.mjs doctor
 exhibit edges                                # questions raised by this diff
 exhibit init SHOP-142                        # start a case
 exhibit prove .exhibit/cases/SHOP-142.json   # run it on both versions
-exhibit verify .exhibit/runs/SHOP-142-…      # has anyone edited the evidence?
+exhibit sweep --url http://localhost:3000    # what is wrong with this site?
+exhibit regress                              # are all the old bugs still fixed?
+exhibit --help                               # the rest
 ```
 
-A case is a small JSON file: [every option, with examples](skills/case-file/SKILL.md). Keep it in the repository and it becomes a regression test. [`templates/exhibit.yml`](templates/exhibit.yml) runs new cases on each pull request.
+A case is a small JSON file: [every option, with examples](skills/case-file/SKILL.md). Keep it in the repository and it becomes a regression test. [`templates/exhibit.yml`](templates/exhibit.yml) runs new cases on each pull request, and checks the old ones again. Put how to start the app in `.exhibit/app.json` once, and every case can use it.
 
 ## What counts as evidence
 
@@ -74,16 +108,19 @@ Every run writes `report.html` (one file, opens anywhere), `report.md` (for the 
 
 | | Question |
 |---|---|
-| [Edgehound](https://github.com/20041540MichaelKelly/edgehound) | What bugs are in here? |
-| **Exhibit** | Is this bug really fixed, and can you show me? |
+| [Edgehound](https://github.com/20041540MichaelKelly/edgehound) | What edge cases does this Jira ticket hide? |
+| **Exhibit** | Is it right, can you show me, and should it ship? |
 | Watertight | Do this pull request's own tests prove anything? |
 | Seaworthy | Which pull requests can merge, and in what order? |
 
 ## Limits
 
 - It shows what was tried and what happened. It cannot show there are no bugs.
-- Page checks use Chromium only.
-- `exhibit edges` matches patterns in the diff. It is the least you should answer, and it cannot see what is missing.
+- On-screen checks use Chromium unless a case asks for `webkit` (Safari's engine) or `firefox` as well.
+- `exhibit edges` matches patterns. It is the least you should answer. It cannot see a second copy of a rule that uses other names.
+- `exhibit sweep` opens ten pages unless told otherwise, and sees them as they first open. It knows what looks broken, not what is wrong: a page can show a perfectly tidy wrong price.
+- It does no load testing, no security testing beyond the basics, and no real phones.
+- It advises. It has never met your customers, and it cannot accept a risk for you.
 - `exhibit verify` catches edits made after a run. Only running the case again shows the run was honest.
 - It runs your project's code. Do not point it at a branch you would not run yourself.
 

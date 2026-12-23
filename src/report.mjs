@@ -1,13 +1,16 @@
 // Writes the run up twice: report.html to look at, report.md to paste into a pull request or ticket.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gather } from './sweep.mjs';
+import { CAUSES, EARLIEST } from './case.mjs';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const letter = (i) => (i >= 26 ? letter(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + (i % 26));
 const GOOD = (r) => !r.error && r.expect.every((e) => e.ok) && !(r.symptom.length && r.symptom.every((e) => e.ok));
 const version = (v) => (v.url ? v.url : `${v.ref && v.ref !== v.commit ? `${v.ref}, ` : ''}${v.commit.slice(0, 7)}${v.uncommitted ? ' (uncommitted work)' : ''}`);
 const tone = (v) => (!v.ok ? 'stop' : v.gap ? 'gap' : 'ok');
-const HEAD = { proven: 'Proven', 'proven, with gaps': 'Proven, with gaps', 'not proven': 'Not proven' };
+const HEAD = { proven: 'Proven', 'proven, with gaps': 'Proven, with gaps', 'not proven': 'Not proven', 'nothing got worse': 'Nothing got worse', 'something got worse': 'Something got worse' };
+const swept = (s) => `${s.pages.length} page${s.pages.length === 1 ? '' : 's'} at ${s.plan.widths.join(' and ')} px wide, on both versions`;
 const kindOf = (k) => ({ page: 'on screen', http: 'request', command: 'command' })[k.kind];
 const value = (e) => (!e ? '' : e.unmeasured ? 'could not be measured' : typeof e.got === 'string' ? e.got || '(empty)' : JSON.stringify(e.got));
 // The run worth showing: the first bad one if there is one, since that is the evidence.
@@ -17,13 +20,16 @@ const count = (rs) => `${rs.filter(GOOD).length} of ${rs.length}`;
 export function markdown(r) {
   const { conclusion: c, versions: v } = r, cell = (s) => String(s).replaceAll('|', '\\|').replaceAll('\n', ' ');
   const L = [`## ${HEAD[c.verdict]}: ${r.case.title}`, '', `Old code: ${version(v.before)}. New code: ${version(v.after)}.`, '',
-    '| | Check | Old code right | New code right | Result |', '|---|---|---|---|---|',
+    ...(r.results.length ? ['| | Check | Old code right | New code right | Result |', '|---|---|---|---|---|'] : []),
     ...r.results.map((x, i) => `| ${letter(i)} | ${cell(x.check.title)} (${x.check.role}, ${kindOf(x.check)}) | ${count(x.before)} | ${count(x.after)} | ${x.verdict.ok ? '' : '**'}${x.verdict.status}${x.verdict.ok ? '' : '**'} |`)];
   const list = (h, items) => { if (items.length) L.push('', `**${h}**`, '', ...items.map((t) => `- ${t}`)); };
   list('What stops it', c.blockers); list('What this does not show', c.gaps);
-  L.push('', '<details><summary>What was measured</summary>', '');
+  if (r.sweep) L.push('', `**The rest of the app:** ${swept(r.sweep)}.`);
+  if (r.case.cause) L.push('', `**Why it happened:** ${CAUSES[r.case.cause.kind]}. ${r.case.cause.what}${r.case.cause.where ? ` (${r.case.cause.where})` : ''}${r.case.cause.prevent ? ` **To stop the next one:** ${r.case.cause.prevent}` : ''}`);
+  if (r.results.length) L.push('', '<details><summary>What was measured</summary>', '');
   r.results.forEach((x, i) => { const b = pick(x.before), a = pick(x.after); L.push(`**${letter(i)}. ${x.check.title}.** ${x.verdict.why}`, ''); const rows = [...(x.check.symptom ?? []).map((_, j) => ['Symptom', b.symptom[j], a.symptom[j]]), ...(x.check.expect ?? []).map((_, j) => ['Expected', b.expect[j], a.expect[j]])].filter((q) => q[1] || q[2]); if (rows.length) L.push('| | | Old | New |', '|---|---|---|---|', ...rows.map(([w, p, q]) => `| ${w} | ${cell((p ?? q).say)} | ${cell(value(p)).slice(0, 160)} | ${cell(value(q)).slice(0, 160)} |`), ''); });
-  L.push('</details>', '', `Pictures, requests and logs are in \`report.html\` and \`evidence/\`. Check them with \`exhibit verify\`.`, '');
+  if (r.results.length) L.push('</details>');
+  L.push('', `Pictures, requests and logs are in \`report.html\` and \`evidence/\`. Check them with \`exhibit verify\`.`, '');
   return L.join('\n');
 }
 
@@ -45,7 +51,7 @@ details{margin-top:14px}summary{cursor:pointer}summary:focus-visible,a:focus-vis
 @media(max-width:640px){.tally thead{display:none}.tally tr{display:grid;grid-template-columns:24px 1fr 1fr;gap:4px 10px;border-bottom:1px solid var(--line);padding:12px 0}.tally td,.tally th{border:0;padding:0}.tally th.t{grid-row:1}.tally td.t,.tally .res{grid-column:2/4}.tally td[data-l]:nth-child(3){grid-column:2}.tally td[data-l]::before{content:attr(data-l);display:block;font-size:.85rem}article{padding:18px 14px}}`;
 
 export function html(r, dir) {
-  const { conclusion: c, versions: v } = r, bad = c.verdict === 'not proven';
+  const { conclusion: c, versions: v } = r, bad = c.blockers.length > 0;
   const img = (f) => `data:image/png;base64,${readFileSync(join(dir, f)).toString('base64')}`;
   const file = (f) => { const s = readFileSync(join(dir, f), 'utf8'); return s.length > 6000 ? `${s.slice(0, 6000)}\n… the rest is in ${f}` : s; };
   const runs = (rs) => `<span class="runs">${rs.map((x, i) => `<i class="${GOOD(x) ? 'y' : 'n'}" title="Run ${i + 1}: ${GOOD(x) ? 'right' : 'wrong'}">${GOOD(x) ? '✓' : '✕'}</i>`).join('')}</span>`;
@@ -71,12 +77,18 @@ ${rows.length ? `<div class="wide"><table class="m"><thead><tr><th></th><th>Meas
   const crit = r.case.criteria?.length ? `<h2>What was asked for</h2><ul class="plain">${r.case.criteria.map((a) => { const by = r.results.map((x, i) => (x.check.criterion === a.id ? `<a href="#${letter(i)}">${letter(i)}</a>` : '')).filter(Boolean); return `<li>${esc(a.id)}: ${esc(a.text)} (${by.length ? `checked by ${by.join(', ')}` : 'nothing checks this'})</li>`; }).join('')}</ul>` : '';
   const answered = (e) => r.results.map((x, i) => ((x.check.covers ?? []).includes(e.id) ? `<a href="#${letter(i)}">${letter(i)}</a>` : '')).filter(Boolean).join(', ') || ((r.case.notTested ?? []).some((n) => n.covers?.includes(e.id)) ? 'Not tested, with a reason' : 'No');
   const edges = r.edges.length ? `<h2>Edge cases this change raises</h2><div class="wide"><table class="m"><thead><tr><th>Where</th><th>Question</th><th>Risk</th><th>Answered by</th></tr></thead><tbody>${r.edges.map((e) => `<tr><td>${esc(e.where)}</td><td>${esc(e.ask)}</td><td>${e.risk === 'high' ? 'High' : 'Normal'}</td><td>${answered(e)}</td></tr>`).join('')}</tbody></table></div>` : '';
+  const WHEN = { new: ['New', 'stop'], sometimes: ['Now and then', 'gap'], both: ['There before', ''], gone: ['Gone now', 'ok'], now: ['Now', 'gap'] }, order = ['new', 'sometimes', 'both', 'now', 'gone'];
+  const views = (r.sweep?.views ?? []).filter((x) => x.pictures), odd = r.sweep ? gather(r.sweep, () => true).sort((x, y) => order.indexOf(x.when) - order.indexOf(y.when)) : [];
+  const rest = r.sweep ? `<h2>The rest of the app</h2><p class="note">${esc(swept(r.sweep))}: ${r.sweep.pages.map(esc).join(', ')}.${odd.length ? '' : ' Nothing was wrong on any of them.'}${r.sweep.skipped.length ? ` Links left alone because opening them could change something: ${r.sweep.skipped.slice(0, 5).map(esc).join(', ')}.` : ''}</p>
+${odd.length ? `<div class="wide"><table class="m"><thead><tr><th>When</th><th>What</th></tr></thead><tbody>${odd.map((f) => `<tr><td class="res ${WHEN[f.when][1]}">${WHEN[f.when][0]}</td><td>${esc(f.say)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+${views.map((x) => `<details><summary>${esc(x.path)} at ${x.width} px${x.fresh ? ', a new page' : x.changed ? `, ${r.sweep.plan.meant.includes(x.path) ? 'changed, as it was meant to' : 'looks different'}` : ''}</summary><div class="shots" style="margin-top:14px">${x.pictures.before ? shot(img(x.pictures.before), 'Old code', 'old', Object.assign([], { alt: x.path }), 1, 1) : ''}${shot(img(x.pictures.after), 'New code', 'new', Object.assign([], { alt: x.path }), 1, 1)}${x.pictures.difference ? shot(img(x.pictures.difference), 'What changed', '', Object.assign([], { alt: 'the difference' }), 1, 1) : ''}</div></details>`).join('')}` : '';
+  const k = r.case.cause, cause = k ? `<h2>Why it happened</h2><p class="why">${esc(CAUSES[k.kind][0].toUpperCase() + CAUSES[k.kind].slice(1))}. ${esc(k.what)}${k.where ? ` (${esc(k.where)})` : ''}${k.earliest ? ` The first place to catch it was ${esc(EARLIEST[k.earliest])}.` : ''}${k.prevent ? ` To stop the next one: ${esc(k.prevent)}` : ''}</p>` : '';
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${HEAD[c.verdict]}: ${esc(r.case.title)}</title><style>${CSS}</style></head><body><main>
 <h1 class="${bad ? 'stop' : 'ok'}">${HEAD[c.verdict]}</h1><p class="what">${esc(r.case.title)}</p>
 <dl class="pair"><dt class="old">Old code</dt><dd>${esc(version(v.before))}${v.before.subject ? `: ${esc(v.before.subject)}` : ''}</dd><dt class="new">New code</dt><dd>${esc(version(v.after))}${v.after.subject ? `: ${esc(v.after.subject)}` : ''}</dd></dl>
-<h2>The same checks, run on both</h2><table class="tally"><thead><tr><th></th><th>Check</th><th class="old">Old code</th><th class="new">New code</th><th>Result</th></tr></thead><tbody>
-${r.results.map((x, i) => `<tr><th class="t" scope="row"><a href="#${letter(i)}">${letter(i)}</a></th><td class="t">${esc(x.check.title)}<br><span class="note">${x.check.role === 'fix' ? 'The fix' : 'Must not get worse'}, ${kindOf(x.check)}</span></td><td data-l="Old code">${runs(x.before)}</td><td data-l="New code">${runs(x.after)}</td><td class="res ${tone(x.verdict)}">${esc(x.verdict.status)}</td></tr>`).join('\n')}</tbody></table>
-${list('What stops it', c.blockers)}${list('What this does not show', c.gaps)}${crit}<h2>Evidence</h2>${r.results.map(exhibit).join('\n')}${edges}
+${r.results.length ? `<h2>The same checks, run on both</h2><table class="tally"><thead><tr><th></th><th>Check</th><th class="old">Old code</th><th class="new">New code</th><th>Result</th></tr></thead><tbody>
+${r.results.map((x, i) => `<tr><th class="t" scope="row"><a href="#${letter(i)}">${letter(i)}</a></th><td class="t">${esc(x.check.title)}<br><span class="note">${x.check.role === 'fix' ? 'The fix' : 'Must not get worse'}, ${kindOf(x.check)}</span></td><td data-l="Old code">${runs(x.before)}</td><td data-l="New code">${runs(x.after)}</td><td class="res ${tone(x.verdict)}">${esc(x.verdict.status)}</td></tr>`).join('\n')}</tbody></table>` : ''}
+${list('What stops it', c.blockers)}${list('What this does not show', c.gaps)}${cause}${crit}${r.results.length ? `<h2>Evidence</h2>${r.results.map(exhibit).join('\n')}` : ''}${rest}${edges}
 <h2>How it was run</h2><p class="note">${esc(r.started.slice(0, 16).replace('T', ' '))} UTC, ${r.seconds} seconds, on ${esc(r.machine.system)}, ${r.machine.cores} cores, Node ${esc(r.machine.node)}${r.machine.browser ? `, ${esc(r.machine.browser)}` : ''}. Old and new code took turns, and the app was started afresh for every run. Run <code>exhibit verify</code> on this folder to check that no file was edited afterwards.</p>
 </main></body></html>\n`;
 }

@@ -29,5 +29,6 @@
       "kind": "http", "steps": [{ "path": "/orders", "json": { "name": "Choir", "qty": 9 } }],
       "expect": [{ "that": "body.cents", "is": 8550 }]
     }
-  ]
+  ],
+  "cause": {"kind": "copy", "what": "The discount is worked out twice, once on the server and once in the browser, and both had the wrong limit.", "where": "price.mjs:6", "earliest": "unit", "prevent": "Work out the price in one place, and have the page ask for it."}
 }

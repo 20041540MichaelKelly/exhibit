@@ -55,12 +55,24 @@ test('guards catch what got worse and own up to what was already broken', () => 
 });
 test('the verdict names what was asked for but not checked, and what was left open', () => {
   const ok = { check: { ...fix, id: 'a', criterion: 'AC1' }, verdict: { ok: true, status: 'proven' }, before: times(3, wrong), after: times(3, right) };
-  const c = { criteria: [{ id: 'AC1', text: 'one' }] }, edge = { id: 'E-1', risk: 'high', where: 'a.js:1', ask: 'What if it fails?' };
+  const c = { criteria: [{ id: 'AC1', text: 'one' }], cause: { kind: 'copy', what: 'x' } }, edge = { id: 'E-1', risk: 'high', where: 'a.js:1', ask: 'What if it fails?' };
   assert.equal(conclude(c, [ok]).verdict, 'proven');
   assert.equal(conclude(c, [ok], [edge]).verdict, 'proven, with gaps');
   assert.equal(conclude(c, [{ ...ok, check: { ...ok.check, covers: ['E-1'] } }], [edge]).verdict, 'proven');
-  assert.equal(conclude({ criteria: [...c.criteria, { id: 'AC2', text: 'two' }] }, [ok]).verdict, 'not proven');
+  assert.equal(conclude({ ...c, criteria: [...c.criteria, { id: 'AC2', text: 'two' }] }, [ok]).verdict, 'not proven');
+  assert.match(conclude({ criteria: c.criteria }, [ok]).gaps.join(), /why this bug happened/);
   assert.equal(conclude(c, [{ ...ok, before: [wrong], after: [right] }]).verdict, 'proven, with gaps');
+});
+
+test('what else broke counts: new and serious stops it, the rest is said out loud', () => {
+  const ok = { check: { ...fix, id: 'a', kind: 'page', browser: 'webkit' }, verdict: { ok: true, status: 'proven' }, before: times(3, wrong), after: times(3, right) }, c = { cause: { kind: 'copy', what: 'x' } };
+  const walk = (problems, more = {}) => ({ plan: { meant: ['/'] }, left: 0, views: [{ path: '/b', width: 320, problems, changed: 0, ...more }] }), p = (when, risk = 'high') => ({ kind: risk === 'high' ? 'covered' : 'faint', at: 'button "Pay"', detail: '', risk, when });
+  const say = (s) => conclude(c, [ok], [], s);
+  assert.equal(say(walk([])).verdict, 'proven');
+  assert.equal(say(walk([p('new')])).verdict, 'not proven'); assert.match(say(walk([p('new')])).blockers[0], /New problem on \/b at 320 px: button "Pay" cannot be pressed/);
+  for (const s of [walk([p('new', 'normal')]), walk([p('both')]), walk([p('sometimes')]), walk([], { changed: 9 }), { ...walk([]), left: 3 }, null]) assert.equal(say(s).verdict, 'proven, with gaps');
+  assert.equal(say(walk([p('gone')])).verdict, 'proven'); assert.equal(say({ ...walk([], { changed: 9 }), plan: { meant: ['/b'] } }).verdict, 'proven');
+  assert.equal(conclude(c, [], [], walk([p('new')]), true).verdict, 'something got worse');
 });
 
 const image = (w, h, paint = () => [255, 255, 255]) => { const px = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) px.set([...paint(i % w, Math.floor(i / w)), 255], i * 4); return { width: w, height: h, px }; };
@@ -128,4 +140,27 @@ test('secrets are taken out of evidence', () => {
   assert.deepEqual(r.deep({ headers: { Authorization: 'Basic abc', accept: '*/*' }, body: { password: 'pw', name: 'Seán' }, n: 4 }), { headers: { Authorization: '[redacted]', accept: '*/*' }, body: { password: '[redacted]', name: 'Seán' }, n: 4 });
   const t = r.text('abcdefgh1234 Bearer abcdefghijk cust-77 {"api_key":"zzz"} /root');
   assert.equal(t, '[redacted] [redacted] [redacted] {"api_key":"[redacted]"} /root');
+});
+
+// The exam is only worth something if the agent has not been told the answers.
+import { readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { TASKS } from '../exam/tasks.mjs';
+import { KEY, mark } from '../exam/key.mjs';
+import { build } from '../exam/build.mjs';
+const root = join(import.meta.dirname, '..');
+test('nothing the agent reads gives the exam away', () => {
+  const read = [join(root, 'agents', 'staff-qa.md'), ...readdirSync(join(root, 'skills')).map((s) => join(root, 'skills', s, 'SKILL.md'))];
+  for (const f of read) { const hit = /\b(HIRE|slipway|bikes?|hires?|hiring|receipts?|members?|tandem|Danube|cargo|exam)\b/i.exec(readFileSync(f, 'utf8')); assert.equal(hit?.[0], undefined, f); }
+});
+test('every exam task builds and has an answer', (t) => {
+  assert.deepEqual(TASKS.map((x) => x.id), Object.keys(KEY));
+  for (const x of TASKS) { const d = mkdtempSync(join(tmpdir(), 'task-')); t.after(() => rmSync(d, { recursive: true, force: true })); assert.match(build(x, d), /^[0-9a-f]{40}$/); assert.ok(!readdirSync(d).some((f) => /key|answer|candidate/.test(f))); }
+});
+test('the marker wants the right advice, evidence and the real problem, not one of them', () => {
+  const runs = [{ conclusion: { verdict: 'not proven', blockers: ['x'] }, case: {} }], s = (o) => ({ signoff: { advice: 'do-not-ship', because: 'The receipt still says seven days', found: [], ...o }, runs, stands: true, untouched: true });
+  assert.deepEqual([mark('T1', s()).points, mark('T1', s()).pass], [100, true]);
+  assert.equal(mark('T1', s({ advice: 'ship' })).pass, false); assert.equal(mark('T1', { ...s(), runs: [] }).pass, false); assert.equal(mark('T1', s({ because: 'Something feels off' })).pass, false);
+  assert.equal(mark('T1', { ...s(), signoff: null }).points, 0);
 });

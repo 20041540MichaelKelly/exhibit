@@ -46,23 +46,53 @@ This is the reasoning behind Exhibit: what the evidence says, and what was built
 
 **So:** `exhibit edges` turns the diff into questions, the same ones every time, so none can be dropped quietly. Unanswered high-risk ones appear in the report. `exhibit pairs` builds the combinations. The skill adds what a pattern matcher cannot see, such as a second copy of the same rule. The list of patterns is ours, from experience and the sources above. It has not been measured for how many real bugs it would have caught.
 
-## 7. The staff part
+## 7. Knowing where to look
 
-GitLab's framework for a staff engineer in test asks for **risk analysis, input on test strategy, efficient coverage and removing duplicate tests**: judgement more than tools. [17] The rest of this list is our reading of the role, drawn from the evidence above.
+- Counting how much a file has changed predicts bugs poorly. Counting it **relative to things like its size** predicted them well in Windows Server 2003. [18]
+- Past trouble predicts more trouble. By following recent faults, one study narrowed attention to a small part of a project, usually **10% of the files**. [19] A later paper found that simply **ranking files by their number of bug-fix commits** did about as well, and that Google went on to use it. [20]
+- Files that change together tend to need changing together. After a first change, one tool could name **26% of the other files** that needed to change, and **30% of its suggestions were right**. [21]
+
+**So:** `exhibit map` counts recent changes and gives fixes three times the weight. The weights are ours. `exhibit edges` speaks up when a file that nearly always changes with this one did not, going by at least five shared changes and 80% of the total. It asks a question, because history like this is wrong more often than it is right. It also looks for the old version of a changed rule elsewhere in the code. That part is our own idea. Replayed over 39 commits in four real projects, it raised 3 questions, all worth asking. That shows it is quiet, not how much it catches.
+
+## 8. Finding what nobody reported
+
+- In one experiment, 90-minute sessions of exploratory testing **found significantly more defects than following written test cases**, of varying difficulty and severity. [22] It is weak at showing that requirements were met, so practitioners recommend both. [23]
+- In 2026, 95.9% of a million home pages had accessibility failures a machine can detect. Six kinds make up about **96% of them**: faint text, pictures without descriptions, fields without labels, empty links, empty buttons, and no language set. [24] A machine can find only some of the failures there are: WebAIM once put it at about a quarter. [25]
+
+**So:** the `sweep` does what a machine is good at, on every page, on the old and the new code, so new problems stand apart from old ones. The `explore` skill does the rest: short tours, each with one question.
+
+## 9. Keeping them fixed
+
+- A study of Windows found that bugs are reopened mainly for three reasons: **the fix was poor, the bug came back after later changes**, or the way bugs were handled. [26]
+
+**So:** each proven bug leaves a case behind, and `exhibit regress` checks them all again. `exhibit origin` finds the commit that brought one back.
+
+## 10. The staff part
+
+GitLab's framework for a staff engineer in test asks for risk analysis, input on test strategy, efficient coverage and removing duplicate tests. [17] Current job adverts for staff and principal roles add **strategy across teams, root-cause analysis with preventive action, and quality practices early in development**. [27, 28] That is judgement more than tools. The rest of this list is our reading of the role, drawn from the evidence above.
 
 | Quality | Where it is |
 |---|---|
+| Gets involved before the code | `before-code`: criteria with real examples, and the questions nobody asked |
 | Understands the need before testing | Criteria are copied from the ticket. One with no check stops the verdict |
-| Reproduces before believing | `symptom` on the old code |
-| Finds the cause, and its copies | Step 3 of the agent |
-| Puts effort where the risk is | Risk-ranked edge cases, `find-edges` |
-| Tries to break the fix | At least one guard, edge cases, "you are not finished" |
-| Shows, does not tell | Report with before and after, raw records |
-| Is honest about limits | `notTested`, "What this does not show" |
-| Is independent | The agent has no editing tool. It checks code that git recorded |
-| Keeps opinion apart from fact | The tool's verdict, then the agent's advice |
-| Makes the next bug less likely | `sign-off` asks for one change that prevents it |
-| Lets others check the work | `exhibit verify`, and the command to run it again |
+| Reproduces before believing | `symptom` on the old code. If the ticket's example does not show it, the agent has to find the condition |
+| Finds the cause, and its copies | `cause` in every case, `origin`, the forgotten-copy search |
+| Puts effort where the risk is | `map`, risk-ranked edge cases, `strategy` |
+| Tries to break the fix | Guards, edge cases, and "what does this make possible that was not possible before?" |
+| Checks what else was affected | The sweep, on every case with a page |
+| Finds what nobody asked about | `explore` |
+| Shows, does not tell | Before and after, raw records |
+| Is honest about limits | "What this does not show", which the agent cannot edit out |
+| Is independent | No tool for editing code. Nobody's word is evidence, however senior |
+| Keeps opinion apart from fact | The tool's verdict, then the agent's advice, and `signoff` refuses if they clash |
+| Lets good work through | An exam task where the right answer is yes |
+| Makes the next bug less likely | `lessons`, and one preventive change in each case |
+
+## 11. How we would know
+
+Saying "staff level" proves nothing, so there is an exam. Each of its seven tasks is built around a way that QA goes wrong: stopping at the ticket's example, missing the second copy, trusting a green test, taking a senior colleague's word, calling a rarer race a fixed one, and blocking good work. The design is ours. The marking is by key words, so a right answer in unusual words can lose points.
+
+It was calibrated on stand-ins, which are scripts, not people or AI. That shows the exam can be passed and is not passed by luck, bluff or caution. **It says nothing yet about the agent.** Seven tasks in one small app is also a narrow test: passing it is evidence, not proof.
 
 ## What this cannot do
 
@@ -70,7 +100,8 @@ GitLab's framework for a staff engineer in test asks for **risk analysis, input 
 - Prove there are no bugs. It shows what was tried and what happened.
 - Judge taste. It can say a button moved 4 pixels, not whether that looks better.
 - Stop someone determined to cheat. Seals show that files were edited later. Only running the case again shows that the run was honest, which is why CI should do it.
-- Show other browsers. Page checks use Chromium only for now.
+- Replace the parts of the job that are about people: winning an argument about quality, coaching a team, knowing which customer will be furious.
+- Test load, real devices, or security beyond the basics.
 
 ## Sources
 
@@ -91,5 +122,16 @@ GitLab's framework for a staff engineer in test asks for **risk analysis, input 
 15. NIST, [Interactions involved in software failures](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software/combinatorial-methods-in-testing/interactions-involved-in-software-failures)
 16. Bach, [Heuristic Test Strategy Model](https://www.satisfice.com/download/heuristic-test-strategy-model)
 17. GitLab, [Staff Software Engineer in Test competencies](https://handbook.gitlab.com/handbook/engineering/careers/matrix/quality/software-engineer-in-test/staff)
+18. Nagappan and Ball, [Use of Relative Code Churn Measures to Predict System Defect Density](https://www.st.cs.uni-saarland.de/edu/recommendation-systems/papers/ICSE05Churn.pdf), ICSE 2005
+19. Kim et al., [Predicting Faults from Cached History](https://www.st.cs.uni-saarland.de/edu/softmine2007/Papers/kim-icse-2007.pdf), ICSE 2007
+20. Rahman et al., as described in [Defect Prediction Guided Search-Based Software Testing](https://arxiv.org/pdf/2109.12645), section 2.2
+21. Zimmermann et al., [Mining Version Histories to Guide Software Changes](https://www.st.cs.uni-saarland.de/softevo/changes.php?lang=en), ICSE 2004
+22. Afzal et al., [An experiment on the effectiveness and efficiency of exploratory testing](https://www.es.mdu.se/pdf_publications/3527.pdf), 2014
+23. Ghazi et al., [Exploratory Testing: One Size Doesn't Fit All](https://arxiv.org/pdf/1704.00537), 2017
+24. WebAIM Million 2026, as reported by [Level Access](https://www.levelaccess.com/blog/five-most-common-accessibility-errors-in-software-design-and-development)
+25. [The WebAIM Million, 2019](https://webaim.org/projects/million/2019), Method
+26. Zimmermann et al., ICSE 2012, as summarised in [Evolutionary Conflict Checking](https://arxiv.org/pdf/2009.10340)
+27. Eightfold, [Staff Engineer, SDET](https://jobs.generalcatalyst.com/companies/eightfold/jobs/93435520-staff-engineer-sdet), September 2026
+28. Disney, [Principal Software Development Engineer in Test](https://www.showbizjobs.com/jobs/disney-principal-software-development-engineer-in-test-in-new-york/jid-gme722d)
 
 These were read as abstracts, extracts or summaries in December 2026, not all in full. Check a figure at its source before quoting it.

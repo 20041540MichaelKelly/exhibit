@@ -17,7 +17,9 @@ One JSON file per bug, in `.exhibit/cases/`. Unknown names are refused, with an 
   "serve": { "command": "npm start", "ready": "/health" },
   "criteria": [{ "id": "AC1", "text": "On a phone, Pay now can always be seen and pressed" }],
   "checks": [],
-  "notTested": [{ "what": "Safari", "why": "Only Chromium was available.", "covers": ["E-3120b"] }]
+  "sweep": { "start": ["/"], "meant": ["/basket"] },
+  "cause": { "kind": "layout", "what": "The total bar is fixed and the page leaves no room for it", "where": "style.css:13", "earliest": "page", "prevent": "Sweep every page at 320 px before merging a style change" },
+  "notTested": [{ "what": "Bank transfers", "why": "The test bank was down.", "covers": ["E-3120b"] }]
 }
 ```
 
@@ -30,6 +32,13 @@ One JSON file per bug, in `.exhibit/cases/`. Unknown names are refused, with an 
 | `serve` | How to start the app. It must listen on `$PORT`. It gets a fresh start for every run. `$EXHIBIT_TMP` is an empty folder for that run's data. Also `ready`, `env`, `cwd`, `timeout` (ms) |
 | `runs` | How often to run each check on each version. 3 by default, 10 for `intermittent` |
 | `redact` | Extra patterns to hide in text evidence |
+| `browsers` | `["chromium", "webkit", "firefox"]`, for the whole case or one check. WebKit is the engine in Safari. Each needs `npx playwright install <name>` |
+| `cause` | Why it happened. `kind`: `copy`, `missed`, `limit`, `race`, `error`, `data`, `layout`, `misread`, `dependency`, `setup`, `other`. `earliest`: `ticket`, `types`, `unit`, `api`, `page`, `people`, `live` |
+| `retired` | A reason. `exhibit regress` then leaves the case out |
+
+What every case shares, `serve`, `setup`, `link`, `redact`, `browsers` and `sweep`, can go once in `.exhibit/app.json`.
+
+**The sweep** opens the rest of the app on both versions. It is on by itself when a case has a check on a page. `start`: where to begin. `follow`: whether to follow links (true). `limit`: how many pages (10). `widths`: `[320, 1280]`. `meant`: pages that should look different. `steps`: such as signing in first. `"sweep": false` turns it off, and the report says so. It never follows links that look like signing out or deleting.
 
 ## Checks
 
@@ -55,6 +64,8 @@ Every check has `id`, `title`, `role`, `kind` and `expect`. It may have `criteri
   "expect": [{ "that": "covered", "of": "#pay", "is": false }]
 }
 ```
+
+A value to fill can come from the environment: `["#password", { "env": "TEST_PASSWORD" }]`.
 
 **Steps:** `goto`, `click`, `dblclick`, `hover`, `fill` (`["#name", "Seán"]`), `select`, `press`, `waitFor`, `wait` (ms), `scrollTo` (pixels or a selector), `back`, `reload`, `offline` (true or false). Add `"times": 3` to repeat. Prefer `waitFor` to `wait`.
 

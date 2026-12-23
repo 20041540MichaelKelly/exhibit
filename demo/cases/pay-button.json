@@ -29,5 +29,5 @@
     },
     { "id": "desktop", "title": "On a desktop, nothing moved", "role": "guard", "kind": "page", "path": "/", "viewport": [1280, 800], "same": true }
   ],
-  "notTested": [{ "what": "Safari on an iPhone", "why": "Only Chromium was used, and Safari's own toolbar changes the height of the page." }]
+  "cause": {"kind": "layout", "what": "The total bar is fixed to the bottom of the screen and the page leaves no room for it.", "where": "public/style.css:13", "earliest": "page", "prevent": "Sweep every page at 320 px before merging a change to a style."}
 }

@@ -1,10 +1,10 @@
 # Copy to .github/workflows/exhibit.yml in the repository you want checked.
-# Runs every case file that a pull request adds or changes, on the old and the new code.
+# Runs every case file that a pull request adds or changes, on the old and the new code,
+# then checks that every bug proven fixed before is still fixed.
 name: Exhibit
 on:
   pull_request:
     types: [ready_for_review, opened, synchronize]
-    paths: ['.exhibit/cases/**']
 permissions:
   contents: read
 jobs:
@@ -39,6 +39,9 @@ jobs:
             [ ! -f "$out/report.md" ] || cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
           done < "$RUNNER_TEMP/cases"
           exit $code
+      - name: Old bugs are still fixed
+        if: always()
+        run: node .exhibit-tool/src/cli.mjs regress --after ${{ github.event.pull_request.head.sha }}
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: exhibit, path: '${{ runner.temp }}/exhibit', if-no-files-found: ignore }

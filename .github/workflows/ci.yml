@@ -7,15 +7,17 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      - run: npm install --no-save playwright && npx playwright install --with-deps chromium webkit firefox
       - run: npm test
-      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
       - name: Demo, five claimed fixes that must end the way they should
         run: demo/run.sh
+      - name: Is the exam fair? A strong tester passes it and three poor ones do not
+        run: npm run -s calibrate
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: demo-reports, path: demo/out, if-no-files-found: ignore }

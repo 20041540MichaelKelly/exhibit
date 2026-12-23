@@ -1,14 +1,19 @@
 // Reads a case file and refuses anything that could not prove what it claims.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { opOf } from './expect.mjs';
 import { THAT as COMMAND } from './command.mjs';
 import { THAT as HTTP } from './http.mjs';
-import { THAT as PAGE, STEPS, needsElement } from './page.mjs';
+import { ENGINES, THAT as PAGE, STEPS, needsElement } from './page.mjs';
 
-const TOP = ['$schema', 'id', 'title', 'claim', 'before', 'after', 'setup', 'link', 'carry', 'serve', 'runs', 'criteria', 'checks', 'notTested', 'redact'];
+const TOP = ['$schema', 'id', 'title', 'claim', 'before', 'after', 'setup', 'link', 'carry', 'serve', 'runs', 'criteria', 'checks', 'notTested', 'redact', 'browsers', 'sweep', 'cause', 'retired'];
 const COMMON = ['id', 'title', 'role', 'kind', 'criterion', 'covers', 'symptom', 'expect', 'intermittent', 'runs'];
+const SHARED = ['setup', 'link', 'serve', 'redact', 'browsers', 'sweep']; // what .exhibit/app.json may set for every case
+export const CAUSES = { copy: 'a second copy of the same rule', missed: 'a case nobody thought of', limit: 'the wrong side of a limit', race: 'two things at once', error: 'an error handled badly', data: 'data that was not expected', layout: 'a layout that did not fit', misread: 'the request was misunderstood', dependency: 'something it depends on changed', setup: 'configuration or environment', other: 'something else' };
+export const EARLIEST = { ticket: 'reading the ticket', types: 'types or a lint rule', unit: 'a unit test', api: 'an API or integration test', page: 'a test in the browser', people: 'a person trying it', live: 'an alert on the live system' };
+const SWEEP = ['start', 'follow', 'limit', 'widths', 'meant', 'steps'];
 const KIND = {
-  page: { keys: ['path', 'viewport', 'scale', 'steps', 'region', 'same', 'mask', 'fullPage', 'mock', 'clock', 'locale', 'timezone', 'colorScheme', 'touch', 'headers', 'storageState', 'settle'], needs: 'path', that: PAGE },
+  page: { keys: ['path', 'viewport', 'scale', 'steps', 'region', 'same', 'mask', 'fullPage', 'mock', 'clock', 'locale', 'timezone', 'colorScheme', 'touch', 'headers', 'storageState', 'settle', 'browsers'], needs: 'path', that: PAGE },
   http: { keys: ['steps'], needs: 'steps', that: HTTP },
   command: { keys: ['run', 'cwd', 'stdin', 'env', 'timeout', 'server'], needs: 'run', that: COMMAND },
 };
@@ -16,11 +21,24 @@ const HTTP_STEP = ['name', 'method', 'path', 'headers', 'json', 'body', 'times',
 
 export function readCase(path) {
   let c; try { c = JSON.parse(readFileSync(path, 'utf8')); } catch (e) { throw new Error(`Cannot read ${path}: ${e.message}`); }
+  for (const [k, v] of Object.entries(readApp(path) ?? {})) c[k] ??= v;
   const wrong = problems(c);
   if (wrong.length) throw new Error(`${path} needs changes before it can be run:\n${wrong.map((w) => `  - ${w}`).join('\n')}`);
   return c;
 }
 
+// How to start the app is the same for every case, so it can live in one place: .exhibit/app.json.
+export function readApp(near) {
+  for (let d = dirname(resolve(near)); ; d = dirname(d)) {
+    const p = join(d, '.exhibit', 'app.json');
+    if (existsSync(p)) {
+      let a; try { a = JSON.parse(readFileSync(p, 'utf8')); } catch (e) { throw new Error(`Cannot read ${p}: ${e.message}`); }
+      const odd = Object.keys(a).filter((k) => !SHARED.includes(k)); if (odd.length) throw new Error(`${p}: "${odd[0]}" is not something app.json can have. Known: ${SHARED.join(', ')}`);
+      return a;
+    }
+    if (d === dirname(d)) return null;
+  }
+}
 export function problems(c) {
   const out = [], say = (m) => out.push(m), list = (v) => (Array.isArray(v) ? v : []);
   const unknown = (o, allowed, where) => { for (const k of Object.keys(o ?? {})) if (!allowed.includes(k)) say(`${where}: "${k}" is not something a case can have. Known: ${allowed.join(', ')}`); };
@@ -31,6 +49,9 @@ export function problems(c) {
   for (const v of ['before', 'after']) if (c[v]) { unknown(c[v], ['ref', 'url'], v); if (!c[v].ref === !c[v].url) say(`${v}: give either "ref" or "url"`); }
   if (!!c.before?.url !== !!c.after?.url) say('case: use "url" for both versions or for neither');
   if (c.serve) { unknown(c.serve, ['command', 'ready', 'env', 'timeout', 'cwd'], 'serve'); if (!c.serve.command) say('serve: "command" is needed. It must listen on $PORT'); }
+  if (c.sweep && typeof c.sweep === 'object') { unknown(c.sweep, SWEEP, 'sweep'); for (const s of [...list(c.sweep.start), ...list(c.sweep.meant)]) if (typeof s !== 'string' || !s.startsWith('/')) say('sweep: "start" and "meant" are lists of paths, such as "/basket"'); if (!c.serve && !c.before?.url) say('sweep: it needs the app running, so the case needs "serve"'); }
+  if (c.cause) { unknown(c.cause, ['kind', 'what', 'where', 'earliest', 'prevent'], 'cause'); if (!(c.cause.kind in CAUSES)) say(`cause: "kind" is one of ${Object.keys(CAUSES).join(', ')}`); if (!c.cause.what) say('cause: "what" is needed: why it happened, in one sentence'); if (c.cause.earliest && !(c.cause.earliest in EARLIEST)) say(`cause: "earliest" is the first place it could have been caught: ${Object.keys(EARLIEST).join(', ')}`); }
+  for (const b of [...list(c.browsers), ...list(c.checks).flatMap((k) => list(k.browsers))]) if (!(b in ENGINES)) say(`browsers: "${b}" is not one of ${Object.keys(ENGINES).join(', ')}`);
   const criteria = new Set(list(c.criteria).map((a) => a.id)), ids = new Set();
   for (const a of list(c.criteria)) if (!a.id || !a.text) say('criteria: each needs an "id" and a "text"');
   for (const n of list(c.notTested)) { unknown(n, ['what', 'why', 'covers'], 'notTested'); if (!n.what || !n.why) say('notTested: each needs "what" and "why"'); }

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Book | Slipway Bikes</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><a href="/">Slipway Bikes</a><nav><a href="/bookings">Bookings</a><a href="/help">Help</a></nav></header>
+<main>
+<h1 id="title">Book a bike</h1>
+<form id="form">
+<label for="name">Your name</label><input id="name" autocomplete="name" required>
+<label for="from">First day</label><input id="from" type="date" required>
+<label for="to">Bring it back on</label><input id="to" type="date" required>
+<label class="tick"><input id="member" type="checkbox"> I am a member, so I get 10% off</label>
+<p>Hire for a week and the seventh day is free.</p>
+<p class="total">To pay: <strong id="total">choose your dates</strong></p>
+<button id="pay">Book and pay</button>
+<p id="message" role="status"></p>
+</form>
+</main>
+<script type="module" src="/book.js"></script>
+</body>
+</html>

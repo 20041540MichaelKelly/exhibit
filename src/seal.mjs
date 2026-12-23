@@ -22,7 +22,7 @@ export function verify(dir) {
   const r = JSON.parse(readFileSync(join(dir, 'results.json'), 'utf8'));
   const again = r.results.map((x) => ({ ...x, verdict: judge(x.check, x) }));
   again.forEach((x, i) => { if (x.verdict.status !== r.results[i].verdict.status) wrong.push(`"${x.check.title}" is recorded as ${r.results[i].verdict.status}, but its observations say ${x.verdict.status}`); });
-  const c = conclude(r.case, again, r.edges);
+  const c = conclude(r.case, again, r.edges, r.sweep, r.only === 'sweep');
   if (c.verdict !== r.conclusion.verdict) wrong.push(`The verdict is recorded as "${r.conclusion.verdict}", but the observations say "${c.verdict}"`);
-  return { wrong, verdict: c.verdict, versions: r.versions, count: Object.keys(files).length };
+  return { wrong, verdict: c.verdict, gaps: c.gaps, blockers: c.blockers, title: r.case.title, versions: r.versions, count: Object.keys(files).length };
 }

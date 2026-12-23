@@ -1,5 +1,6 @@
 // Turns what was measured into a verdict. Only this file decides, and it uses nothing but the
 // recorded observations, so `exhibit verify` can reach the same answer again later.
+import { gather } from './sweep.mjs';
 
 const passed = (r) => !r.error && r.expect.every((e) => e.ok);
 const unmeasured = (r) => r.expect.find((e) => e.unmeasured);
@@ -55,8 +56,20 @@ export function judge(c, { before, after, visual }) {
   return done('also fixed', true, `Was wrong on the old code (${saw(before.find((r) => !passed(r)))}) and is right now.`);
 }
 
-export function conclude(c, results, edges = []) {
+// What the walk through the rest of the app adds. New serious problems stop it. The rest is for a person to weigh.
+function elsewhere(sweep, blockers, gaps) {
+  for (const p of gather(sweep, (f) => f.when === 'new')) (p.risk === 'high' ? blockers : gaps).push(`New problem on ${p.say}.`);
+  for (const p of gather(sweep, (f) => f.when === 'sometimes')) gaps.push(`Now and then on ${p.say}.`);
+  const old = gather(sweep, (f) => f.when === 'both' || f.when === 'now'), bad = old.filter((p) => p.risk === 'high');
+  if (old.length) gaps.push(`${old.length} problem${old.length > 1 ? 's' : ''} on the pages ${old.length > 1 ? 'were' : 'was'} there before this change${bad.length ? `, ${bad.length === old.length ? '' : `${bad.length} of them `}serious: ${bad.slice(0, 3).map((p) => p.say).join('; ')}` : ''}.`);
+  const moved = [...new Set(sweep.views.filter((v) => v.changed && !sweep.plan.meant.includes(v.path)).map((v) => v.path))];
+  if (moved.length) gaps.push(`${moved.join(', ')} look${moved.length > 1 ? '' : 's'} different, and nothing said ${moved.length > 1 ? 'they' : 'it'} should. Someone should look at the comparison.`);
+  if (sweep.left) gaps.push(`${sweep.left} more page${sweep.left > 1 ? 's were' : ' was'} found and not looked at. Raise "limit" in "sweep".`);
+}
+
+export function conclude(c, results, edges = [], sweep = null, onlySweep = false) {
   const blockers = [], gaps = [];
+  if (onlySweep) { elsewhere(sweep, blockers, gaps); return { verdict: blockers.length ? 'something got worse' : 'nothing got worse', blockers, gaps }; }
   for (const { check, verdict, visual, before, after } of results) {
     if (!verdict.ok) blockers.push(`${check.title}: ${verdict.status}. ${verdict.why}`);
     else if (verdict.gap) gaps.push(`${check.title}: ${verdict.status}. ${verdict.why}`);
@@ -69,6 +82,11 @@ export function conclude(c, results, edges = []) {
   for (const e of open.filter((x) => x.risk === 'high')) gaps.push(`${e.id} is unanswered (${e.where}): ${e.ask}`);
   const rest = open.filter((x) => x.risk !== 'high').length;
   if (rest) gaps.push(`${rest} lower-risk edge case${rest > 1 ? 's are' : ' is'} unanswered.`);
+  const onPages = results.filter((r) => r.check.kind === 'page');
+  if (sweep) elsewhere(sweep, blockers, gaps);
+  else if (onPages.length) gaps.push('Only the pages in the checks were looked at, not the rest of the app.');
+  if (onPages.length && onPages.every((r) => (r.check.browser ?? 'chromium') === 'chromium')) gaps.push("On-screen checks ran in Chromium only, not in Safari's or Firefox's engine.");
+  if (results.some((r) => r.check.role === 'fix') && !c.cause) gaps.push('Nobody has written down why this bug happened. Add a "cause", so the next one can be prevented.');
   for (const n of skipped) gaps.push(`Not tested: ${n.what}. ${n.why}`);
   return { verdict: blockers.length ? 'not proven' : gaps.length ? 'proven, with gaps' : 'proven', blockers, gaps };
 }

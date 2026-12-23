@@ -12,15 +12,17 @@ export async function findPlaywright(dirs) {
   }
   throw new Error('Page checks need Playwright. Run: npm i -D playwright && npx playwright install chromium');
 }
-export async function openBrowser(dirs) {
-  const { chromium } = await findPlaywright(dirs), executablePath = process.env.EXHIBIT_BROWSER || undefined;
-  try { return await chromium.launch({ executablePath }); } catch (first) {
-    try { return await chromium.launch({ channel: 'chrome' }); } catch { throw new Error(`No browser could be started. Run: npx playwright install chromium\n${first.message.split('\n')[0]}`); }
+export const ENGINES = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit (Safari\'s engine)' };
+export async function openBrowser(dirs, engine = 'chromium') {
+  const playwright = await findPlaywright(dirs), executablePath = (engine === 'chromium' && process.env.EXHIBIT_BROWSER) || undefined;
+  try { return await playwright[engine].launch({ executablePath }); } catch (first) {
+    if (engine === 'chromium') try { return await playwright.chromium.launch({ channel: 'chrome' }); } catch { /* say how to get one */ }
+    throw new Error(`${ENGINES[engine]} could not be started. Run: npx playwright install ${engine}\n${first.message.split('\n')[0]}`);
   }
 }
 
 const STEP_WAIT = 5_000;
-async function act(page, s, url) {
+export async function act(page, s, url) {
   const [verb] = Object.keys(s).filter((k) => k in VERBS), v = s[verb];
   for (let i = 0; i < (s.times ?? 1); i++) await VERBS[verb](page, v, url);
 }
@@ -30,7 +32,10 @@ const VERBS = {
   click: (p, v) => loc(p, v).click({ timeout: STEP_WAIT }),
   dblclick: (p, v) => loc(p, v).dblclick({ timeout: STEP_WAIT }),
   hover: (p, v) => loc(p, v).hover({ timeout: STEP_WAIT }),
-  fill: (p, [sel, text]) => loc(p, sel).fill(text, { timeout: STEP_WAIT }),
+  fill: (p, [sel, text]) => {
+    if (text?.env && !process.env[text.env]) throw new Error(`$${text.env} is not set`); // a test password belongs in the environment, not in a case file
+    return loc(p, sel).fill(text?.env ? process.env[text.env] : text, { timeout: STEP_WAIT });
+  },
   select: (p, [sel, option]) => loc(p, sel).selectOption(option, { timeout: STEP_WAIT }),
   press: (p, v) => p.keyboard.press(v),
   waitFor: (p, v) => loc(p, v).waitFor({ timeout: STEP_WAIT }),
@@ -41,6 +46,18 @@ const VERBS = {
   offline: (p, v) => p.context().setOffline(v),
 };
 export const STEPS = Object.keys(VERBS);
+
+// Runs inside the page. Text against what is behind it, as WCAG works it out, or why it cannot be told.
+const CONTRAST = (el) => {
+  const rgb = (c) => { const m = /^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)$/.exec(c); return m && { c: [+m[1], +m[2], +m[3]], a: m[4] === undefined ? 1 : +m[4] }; };
+  const fg = rgb(getComputedStyle(el).color); let bg = null;
+  for (let n = el; n; n = n.parentElement) { const s = getComputedStyle(n); if (s.backgroundImage !== 'none') return { why: 'there is a picture or gradient behind it' }; const b = rgb(s.backgroundColor); if (!b || (b.a > 0 && b.a < 1) || s.opacity !== '1') return { why: 'something behind it is see-through' }; if (b.a === 1) { bg = b; break; } }
+  if (!fg || fg.a !== 1) return { why: 'its colour is see-through' };
+  const lum = ({ c }) => { const [R, G, B] = c.map((x) => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * R + 0.7152 * G + 0.0722 * B; };
+  const [hi, lo] = [lum(fg), lum(bg ?? { c: [255, 255, 255] })].sort((a, b) => b - a);
+  return { v: Math.floor(((hi + 0.05) / (lo + 0.05)) * 100) / 100 };
+};
+export const SHARED = `window.__exhibitContrast = ${CONTRAST}`;
 
 // Runs inside the page, on one element.
 const PROBE = (el, { that, prop, name }) => {
@@ -64,15 +81,7 @@ const PROBE = (el, { that, prop, name }) => {
     const hidden = pts.filter(([x, y]) => { const t = document.elementFromPoint(x, y); return !(t && (t === el || el.contains(t) || t.contains(el) && getComputedStyle(el).pointerEvents === 'none')); });
     return { v: hidden.length > 0 };
   }
-  if (that === 'contrast') {
-    const rgb = (c) => { const m = /^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)$/.exec(c); return m && { c: [+m[1], +m[2], +m[3]], a: m[4] === undefined ? 1 : +m[4] }; };
-    const fg = rgb(cs.color); let bg = null;
-    for (let n = el; n; n = n.parentElement) { const s = getComputedStyle(n); if (s.backgroundImage !== 'none') return { why: 'there is a picture or gradient behind it' }; const b = rgb(s.backgroundColor); if (!b || (b.a > 0 && b.a < 1) || s.opacity !== '1') return { why: 'something behind it is see-through' }; if (b.a === 1) { bg = b; break; } }
-    if (!fg || fg.a !== 1) return { why: 'its colour is see-through' };
-    const lum = ({ c }) => { const [R, G, B] = c.map((x) => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * R + 0.7152 * G + 0.0722 * B; };
-    const [hi, lo] = [lum(fg), lum(bg ?? { c: [255, 255, 255] })].sort((a, b) => b - a);
-    return { v: Math.floor(((hi + 0.05) / (lo + 0.05)) * 100) / 100 };
-  }
+  if (that === 'contrast') return window.__exhibitContrast(el);
   return { why: `an element has no "${that}"` };
 };
 export const THAT = /^(error|text|count|visible|value|attr|style|x|y|width|height|right|bottom|lines|clipped|covered|inViewport|overlaps|contrast|focused|title|url|overflowX|consoleErrors|failedRequests|requests)$/;
@@ -84,6 +93,7 @@ export async function page(c, ctx) {
     viewport: { width, height }, deviceScaleFactor: c.scale ?? 1, locale: c.locale ?? 'en-IE', timezoneId: c.timezone ?? 'Europe/Dublin',
     colorScheme: c.colorScheme ?? 'light', reducedMotion: 'reduce', hasTouch: !!c.touch, extraHTTPHeaders: c.headers, storageState: c.storageState,
   });
+  await context.addInitScript(SHARED);
   const p = await context.newPage(), consoleErrors = [], requests = []; let open = 0, quietSince = Date.now(), error = null;
   p.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
   p.on('pageerror', (e) => consoleErrors.push(String(e.message)));

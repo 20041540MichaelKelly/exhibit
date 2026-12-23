@@ -50,5 +50,6 @@
       "steps": [{ "fill": ["#name", "Aoife"] }, { "click": "#pay" }, { "wait": 200 }],
       "expect": [{ "that": "text", "of": "#message", "not": "" }]
     }
-  ]
+  ],
+  "cause": {"kind": "race", "what": "Nothing ties two presses of the button to one booking, so each one is a new order.", "where": "server.mjs:14", "earliest": "api", "prevent": "Every request that creates something carries a key, checked by one shared function."}
 }

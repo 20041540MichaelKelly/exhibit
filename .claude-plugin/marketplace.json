@@ -1,5 +1,6 @@
 {
   "name": "exhibit",
+  "description": "A staff-level QA engineer for Claude Code",
   "owner": { "name": "Michael Kelly", "url": "https://github.com/20041540MichaelKelly" },
-  "plugins": [{ "name": "exhibit", "source": "./", "description": "A staff-level QA agent that proves fixes on the old and new code, and keeps the evidence.", "category": "testing" }]
+  "plugins": [{ "name": "exhibit", "source": "./", "description": "A staff-level QA engineer: proves fixes on the old and new code, finds what else broke, and signs off with evidence.", "category": "testing" }]
 }

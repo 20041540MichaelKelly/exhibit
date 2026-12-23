@@ -19,5 +19,6 @@
       "expect": [{ "that": "status", "is": 409 }, { "that": "body.error", "is": "Those seats have just gone." }]
     }
   ],
-  "notTested": [{ "what": "Two copies of the server running at once", "why": "Seats are held in memory, so this fix only works for one copy." }]
+  "notTested": [{ "what": "Two copies of the server running at once", "why": "Seats are held in memory, so this fix only works for one copy." }],
+  "cause": {"kind": "race", "what": "Seats are counted before the card is checked and sold after it, so several people pass the count together.", "where": "server.mjs:17", "earliest": "api", "prevent": "Hold the seat before waiting for anything."}
 }

@@ -1,7 +1,7 @@
 {
   "name": "exhibit",
-  "version": "0.1.0",
-  "description": "A staff-level QA agent for Claude Code. It reproduces the bug on the old code, runs the same check on the new code, hunts the edge cases the change raises, and hands over evidence anyone can check.",
+  "version": "0.2.0",
+  "description": "A staff-level QA engineer for Claude Code: questions tickets before code is written, proves fixes on the old and new code, finds what else broke, explores for bugs nobody reported, keeps old bugs fixed, and signs off with evidence anyone can check.",
   "author": { "name": "Michael Kelly", "url": "https://github.com/20041540MichaelKelly" },
   "repository": "https://github.com/20041540MichaelKelly/exhibit",
   "license": "MIT",

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 
 const CODE = /\.([cm]?[jt]sx?|vue|svelte|py|go|rb|java|kt|cs|php|rs|swift|sql|prisma)$/i, STYLE = /\.(css|scss|sass|less)$/i, MARKUP = /\.(html?|jsx|tsx|vue|svelte|erb|hbs)$/i;
 const SKIP = /(^|\/)(node_modules|vendor|dist|build|\.exhibit)\/|\.(min\.js|lock|snap|map|d\.ts)$|(^|\/)(package-lock\.json|go\.sum)$/;
+export const isSource = (p) => (CODE.test(p) || STYLE.test(p) || MARKUP.test(p)) && !SKIP.test(p);
 export const isTest = (p) => /(^|\/)(tests?|__tests__|e2e|spec|fixtures)\/|[._-](test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$/.test(p);
 
 // A number something is compared with. "Is this list empty?" is left to the list rule.
@@ -42,15 +43,15 @@ const RULES = [
 const COMMENT = /^\s*(\/\/|#(?!\{)|\*|\/\*|<!--|--\s)/;
 
 export function readDiff(text) {
-  const files = []; let f = null, n = 0;
+  const files = []; let f = null, n = 0, hunk = 0;
   for (const l of text.split('\n')) {
     if (l.startsWith('diff --git ')) { f = null; continue; }
     if (l.startsWith('+++ ')) { const p = l.slice(4).replace(/\t$/, ''); if (p !== '/dev/null') files.push(f = { path: p.replace(/^b\//, ''), added: [], removed: [] }); continue; }
     if (!f) continue;
     const h = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(l);
-    if (h) n = Number(h[1]);
-    else if (l.startsWith('+')) f.added.push({ line: n++, text: l.slice(1) });
-    else if (l.startsWith('-')) f.removed.push({ line: Math.max(n, 1), text: l.slice(1) });
+    if (h) { n = Number(h[1]); hunk++; }
+    else if (l.startsWith('+')) f.added.push({ line: n++, text: l.slice(1), hunk });
+    else if (l.startsWith('-')) f.removed.push({ line: Math.max(n, 1), text: l.slice(1), hunk });
   }
   return files;
 }
@@ -64,11 +65,13 @@ export function edgesIn(diffText) {
       const hits = (r.removed ? f.removed : f.added).filter((l) => !COMMENT.test(l.text) && new RegExp(r.re.source, r.re.flags.replace('g', '')).test(l.text));
       if (!hits.length) continue;
       const ask = r.ask(hits.map((h) => h.text));
-      out.push({ id: `E-${createHash('sha256').update(`${f.path}\0${r.id}`).digest('hex').slice(0, 5)}`, risk: r.risk, kind: r.id, where: `${f.path}:${hits[0].line}`, more: hits.length - 1, code: hits[0].text.trim().slice(0, 120), ask });
+      out.push({ id: idOf(f.path, r.id), risk: r.risk, kind: r.id, where: `${f.path}:${hits[0].line}`, more: hits.length - 1, code: hits[0].text.trim().slice(0, 120), ask });
     }
   }
-  return out.sort((a, b) => (a.risk === b.risk ? 0 : a.risk === 'high' ? -1 : 1));
+  return rank(out);
 }
+export const rank = (edges) => edges.sort((a, b) => (a.risk === b.risk ? 0 : a.risk === 'high' ? -1 : 1));
+export const idOf = (path, rule) => `E-${createHash('sha256').update(`${path}\0${rule}`).digest('hex').slice(0, 5)}`;
 
 // The fewest rows, near enough, in which every value of every factor meets every value of every other.
 export function pairs(factors, never = []) {

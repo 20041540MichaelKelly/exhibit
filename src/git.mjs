@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 const run = (cwd, args, env) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256e6, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
+export const git = run;
+export const show = (cwd, args) => { try { return run(cwd, args); } catch { return null; } };
 export const tryGit = (cwd, ...args) => { try { return run(cwd, args); } catch { return null; } };
 export const topOf = (dir) => tryGit(dir, 'rev-parse', '--show-toplevel');
 

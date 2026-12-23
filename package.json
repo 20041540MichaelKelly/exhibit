@@ -1,12 +1,14 @@
 {
   "name": "exhibit",
-  "version": "0.1.0",
-  "description": "Proves a fix by running the same check on the old code and the new code, and keeps the evidence.",
+  "version": "0.2.0",
+  "description": "The evidence behind a staff QA engineer's word: proves fixes on the old and new code, sweeps the rest of the app, and keeps old bugs fixed.",
   "type": "module",
   "bin": { "exhibit": "src/cli.mjs" },
   "files": ["src", "templates", "agents", "skills", ".claude-plugin"],
   "engines": { "node": ">=22" },
-  "scripts": { "test": "node --test test/*.test.mjs", "demo": "demo/run.sh" },
+  "scripts": { "test": "node --test test/*.test.mjs", "demo": "demo/run.sh",
+    "exam": "node exam/run.mjs",
+    "calibrate": "node exam/calibrate.mjs" },
   "peerDependencies": { "playwright": ">=1.45" },
   "peerDependenciesMeta": { "playwright": { "optional": true } },
   "license": "MIT"
