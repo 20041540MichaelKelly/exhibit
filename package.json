@@ -1,10 +1,10 @@
 {
   "name": "exhibit",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "The evidence behind a staff QA engineer's word: proves fixes on the old and new code, sweeps the rest of the app, and keeps old bugs fixed.",
   "type": "module",
   "bin": { "exhibit": "src/cli.mjs" },
-  "files": ["src", "templates", "agents", "skills", ".claude-plugin"],
+  "files": ["src", "bin", "templates", "agents", "skills", ".claude-plugin", ".mcp.json"],
   "engines": { "node": ">=22" },
   "scripts": { "test": "node --test test/*.test.mjs", "demo": "demo/run.sh",
     "exam": "node exam/run.mjs",

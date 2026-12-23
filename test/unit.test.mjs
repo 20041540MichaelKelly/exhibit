@@ -151,7 +151,7 @@ import { KEY, mark } from '../exam/key.mjs';
 import { build } from '../exam/build.mjs';
 const root = join(import.meta.dirname, '..');
 test('nothing the agent reads gives the exam away', () => {
-  const read = [join(root, 'agents', 'staff-qa.md'), ...readdirSync(join(root, 'skills')).map((s) => join(root, 'skills', s, 'SKILL.md'))];
+  const read = ['agents', 'skills'].flatMap((d) => readdirSync(join(root, d), { recursive: true }).filter((f) => f.endsWith('.md')).map((f) => join(root, d, f))); assert.ok(read.length > 14);
   for (const f of read) { const hit = /\b(HIRE|slipway|bikes?|hires?|hiring|receipts?|members?|tandem|Danube|cargo|exam)\b/i.exec(readFileSync(f, 'utf8')); assert.equal(hit?.[0], undefined, f); }
 });
 test('every exam task builds and has an answer', (t) => {

@@ -1,9 +1,52 @@
 {
   "name": "exhibit",
-  "version": "0.2.0",
-  "description": "A staff-level QA engineer for Claude Code: questions tickets before code is written, proves fixes on the old and new code, finds what else broke, explores for bugs nobody reported, keeps old bugs fixed, and signs off with evidence anyone can check.",
-  "author": { "name": "Michael Kelly", "url": "https://github.com/20041540MichaelKelly" },
+  "version": "0.3.0",
+  "description": "A staff-level QA engineer for Claude Code. Joins tickets, pull requests and code into one picture, questions work before it is built, proves fixes on the old and new code, hunts edge cases in a real browser, writes up bugs, locks fixes in with tests, and signs off with evidence anyone can check.",
+  "author": {
+    "name": "Michael Kelly",
+    "url": "https://github.com/20041540MichaelKelly"
+  },
   "repository": "https://github.com/20041540MichaelKelly/exhibit",
   "license": "MIT",
-  "keywords": ["qa", "testing", "evidence", "visual-testing", "edge-cases", "playwright"]
+  "keywords": [
+    "qa",
+    "testing",
+    "evidence",
+    "visual-testing",
+    "edge-cases",
+    "playwright",
+    "jira",
+    "github",
+    "exploratory-testing"
+  ],
+  "displayName": "Exhibit",
+  "network": {
+    "hosts": [
+      "mcp.atlassian.com",
+      "*.atlassian.net",
+      "api.github.com",
+      "github.com",
+      "registry.npmjs.org"
+    ]
+  },
+  "userConfig": {
+    "app_base_url": {
+      "type": "string",
+      "title": "App under test (address)",
+      "description": "Where your app usually runs, such as http://localhost:3000 or a test site. Leave blank to be asked.",
+      "default": ""
+    },
+    "default_jira_project": {
+      "type": "string",
+      "title": "Jira project for new bugs",
+      "description": "Used when the ticket does not say, such as WEB. Leave blank to be asked, or if you do not use Jira.",
+      "default": ""
+    },
+    "auto_file_tickets": {
+      "type": "boolean",
+      "title": "File bugs without asking",
+      "description": "Off is recommended: you see each bug before anything is sent.",
+      "default": false
+    }
+  }
 }

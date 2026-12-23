@@ -17,11 +17,13 @@ if (!chosen.length) { console.error(`There is no such task. They are ${TASKS.map
 // The candidate gets the plugin without the exam, the demo or the examples: those hold answers.
 const plugin = mkdtempSync(join(tmpdir(), 'exhibit-plugin-'));
 for (const p of ['src', 'bin', 'agents', 'skills', '.claude-plugin', 'package.json']) cpSync(join(home, p), join(plugin, p), { recursive: true });
+const mcp = JSON.parse(readFileSync(join(home, '.mcp.json'), 'utf8')).mcpServers; // the browser, without a window on your screen, and no Jira
+writeFileSync(join(plugin, '.mcp.json'), JSON.stringify({ mcpServers: { playwright: { ...mcp.playwright, args: [...mcp.playwright.args, '--headless', '--isolated'] } } }));
 
 function ask(t, dir) {
   if (o.candidate) return Promise.resolve(spawnSync('node', [resolve(o.candidate), t.id, dir], { encoding: 'utf8', env: { ...process.env, EXHIBIT: exhibit } })).then((r) => ({ text: r.stdout + r.stderr }));
   const args = ['-p', PROMPT(t), '--plugin-dir', plugin, '--agent', 'exhibit:staff-qa', '--setting-sources', 'project', '--output-format', 'json', '--no-session-persistence', '--permission-mode', 'acceptEdits',
-    '--allowedTools', 'Read,Grep,Glob,Write,Skill,Bash(exhibit:*),Bash(git:*),Bash(node:*),Bash(curl:*),Bash(ls:*),Bash(cat:*),Bash(grep:*),Bash(sleep:*),Bash(kill:*),Bash(mkdir:*)', '--disallowedTools', 'WebFetch,WebSearch', ...(o.model ? ['--model', o.model] : [])];
+    '--allowedTools', 'Read,Grep,Glob,Write,Skill,Bash(exhibit:*),Bash(git:*),Bash(node:*),Bash(curl:*),Bash(ls:*),Bash(cat:*),Bash(grep:*),Bash(sleep:*),Bash(kill:*),Bash(mkdir:*),mcp__plugin_exhibit_playwright', '--disallowedTools', 'WebFetch,WebSearch', ...(o.model ? ['--model', o.model] : [])];
   return new Promise((done) => {
     const p = spawn('claude', args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, TZ: 'Europe/Dublin' } }); let out = '', err = '';
     p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { err += d; });

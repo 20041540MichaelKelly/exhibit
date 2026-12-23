@@ -131,3 +131,15 @@ test('app.json saves saying how to start the app in every case', (t) => {
   const r = ex(dir, 'prove', '.exhibit/cases/add.json', '--out', 'out'); assert.equal(r.code, 0, r.out);
   put(dir, '.exhibit/app.json', JSON.stringify({ checks: [] })); assert.match(ex(dir, 'prove', '.exhibit/cases/add.json', '--out', 'out2').out, /"checks" is not something app.json can have/);
 });
+
+test('what Exhibit writes for itself stays out of commits, and does not make its own evidence look old', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'exhibit-tidy-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  git(dir, 'init', '-q', '-b', 'main'); writeFileSync(join(dir, 'add.mjs'), 'export const add = (a, b) => a - b;\n'); git(dir, 'add', '-A'); git(dir, 'commit', '-qm', 'first'); writeFileSync(join(dir, 'add.mjs'), 'export const add = (a, b) => a + b;\n');
+  mkdirSync(join(dir, 'sub')); const w = spawnSync('node', [CLI, 'work', 'WEB-1'], { cwd: join(dir, 'sub'), encoding: 'utf8' }); assert.equal(w.stdout.trim(), join('..', '.exhibit', 'work', 'WEB-1')); assert.equal(ex(dir, 'work', '../out').code, 2);
+  writeFileSync(join(dir, '.exhibit', 'work', 'WEB-1', 'picture.md'), 'x'); mkdirSync(join(dir, '.exhibit', 'browser')); writeFileSync(join(dir, '.exhibit', 'browser', 'a.png'), 'x'); mkdirSync(join(dir, '.exhibit', 'cases')); writeFileSync(join(dir, '.exhibit', 'cases', 'add.json'), JSON.stringify(theCase()));
+  const r = ex(dir, 'prove', '.exhibit/cases/add.json'); assert.equal(r.code, 0, r.out);
+  assert.deepEqual(git(dir, 'status', '--porcelain', '-uall').split('\n').map((l) => l.replace(/^.. ?/, '')).sort(), ['.exhibit/.gitignore', '.exhibit/cases/add.json', 'add.mjs']);
+  writeFileSync(join(dir, '.exhibit', 'work', 'WEB-1', 'more.md'), 'y'); const run = join('.exhibit', 'runs', readdirSync(join(dir, '.exhibit', 'runs'))[0]);
+  writeFileSync(join(dir, '.exhibit', 'signoff.json'), JSON.stringify({ title: 'Adding', advice: 'ship', because: 'Two and one is three on the new code, and was one on the old.', runs: [run] }));
+  const s = ex(dir, 'signoff', '.exhibit/signoff.json'); assert.doesNotMatch(s.out, /older|has changed/i, s.out); writeFileSync(join(dir, 'add.mjs'), 'export const add = () => 3;\n'); assert.match(ex(dir, 'signoff', '.exhibit/signoff.json').out, /older|has changed|other code|different/i);
+});

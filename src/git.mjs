@@ -23,7 +23,9 @@ function snapshot(top) {
     // Git compares a file's time with the index's own time to spot an edit made in the same second.
     // A copy with a newer time would hide that edit, so the copy keeps the original's.
     if (existsSync(real)) { copyFileSync(real, index); const { atime, mtime } = statSync(real); utimesSync(index, atime, mtime); }
-    run(top, ['add', '-A', '--', ':/', ':(exclude,top).exhibit/runs'], { GIT_INDEX_FILE: index });
+    // Exhibit's own output is not the code under test. Git refuses to be told to leave out a folder it already ignores, so only name the others.
+    const own = ['runs', 'work', 'browser'].map((d) => `.exhibit/${d}`).filter((d) => existsSync(join(top, d)) && tryGit(top, 'check-ignore', d) === null);
+    run(top, ['add', '-A', '--', ':/', ...own.map((d) => `:(exclude,top)${d}`)], { GIT_INDEX_FILE: index });
     const tree = run(top, ['write-tree'], { GIT_INDEX_FILE: index });
     const who = { GIT_AUTHOR_NAME: 'exhibit', GIT_AUTHOR_EMAIL: 'exhibit@localhost', GIT_COMMITTER_NAME: 'exhibit', GIT_COMMITTER_EMAIL: 'exhibit@localhost' };
     return run(top, ['commit-tree', '--no-gpg-sign', tree, '-p', 'HEAD', '-m', 'exhibit: uncommitted work'], who);

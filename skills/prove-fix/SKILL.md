@@ -10,6 +10,7 @@ Target: `$ARGUMENTS`. If it is empty, use the work on the current branch, uncomm
 1. **Check the machine:** `exhibit doctor`. If only the browser is missing, non-visual checks still work.
 2. **Pin down the two versions.** Old is where the branch left main, unless told otherwise. New is `HEAD`, or `WORKTREE` for uncommitted work. For a pull request, fetch its branch and use that.
 3. **Write down what was asked for.** Copy the acceptance criteria word for word into `criteria`. If there are none, write one sentence from the bug report and mark it as yours.
+   For anything bigger than a small fix, use the `whole-picture` skill first: it finds what was asked for and never built.
 4. **Reproduce the bug on the old code by hand** (if the ticket's own example does not show it, the ticket left something out: read the code, work out what would make it happen, and use that) and note the exact wrong value or measurement. That becomes the `symptom`. It is easier to describe what the code does now than to guess at a failing test, and it proves you are looking at the right bug.
 5. **List the edge cases:** `exhibit edges`, then the `find-edges` skill.
 6. **Write the case.** `exhibit init <ticket>` makes a starting point. The `case-file` skill has every option. Include:
@@ -36,4 +37,4 @@ Target: `$ARGUMENTS`. If it is empty, use the work on the current branch, uncomm
 
 9. **Hand over** `report.md` for the pull request or ticket and `report.html` for the evidence. Commit the case file if the person wants it kept: `exhibit regress` checks it again on every release. Do not commit `.exhibit/runs/`.
 
-If the question is whether to ship, go on to the `sign-off` skill. For a second opinion that has not seen how the fix was written, give this to the `staff-qa` agent.
+If the question is whether to ship, go on to the `sign-off` skill. To put a test in the project's own suite, use `write-tests`. For a second opinion that has not seen how the fix was written, give this to the `staff-qa` agent.

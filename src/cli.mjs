@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import * as git from './git.mjs';
 import { readApp, readCase } from './case.mjs';
@@ -47,6 +48,8 @@ Looking after the whole app
   exhibit signoff FILE.json
       Checks that advice to ship agrees with its evidence, and writes it up
 
+  exhibit work NAME
+      Makes a folder for notes and pictures that stays out of commits, and prints where it is
   exhibit doctor
       Checks that this machine has what is needed
 
@@ -86,14 +89,17 @@ async function main() {
     if (r.impossible.length) console.log(`Ruled out by "never": ${r.impossible.map((x) => JSON.stringify(x)).join(', ')}`);
     return 0;
   }
+  // What Exhibit writes for itself stays out of commits, without touching the project's own .gitignore.
+  const keepTidy = (dir) => { const p = join(dir, '.gitignore'); if (!existsSync(p)) { mkdirSync(dir, { recursive: true }); writeFileSync(p, 'runs/\nwork/\nbrowser/\nsignoff.*\n'); } };
   if (cmd === 'init') {
     const id = need('ticket or name'), p = join(git.topOf(cwd) ?? cwd, '.exhibit', 'cases', `${id}.json`);
     if (!/^[\w.-]+$/.test(id)) throw new Error('Use letters, digits, dots and dashes for the name.');
     if (existsSync(p)) throw new Error(`${relative(cwd, p)} already exists.`);
-    mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, `${JSON.stringify(START(id), null, 2)}\n`); console.log(relative(cwd, p)); return 0;
+    keepTidy(dirname(dirname(p))); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, `${JSON.stringify(START(id), null, 2)}\n`); console.log(relative(cwd, p)); return 0;
   }
   const home = () => join(git.topOf(cwd) ?? cwd, '.exhibit'), stamp = () => new Date().toISOString().replace(/\D/g, '').slice(0, 17);
-  const folder = (name) => { const out = resolve(o.out ?? join(home(), 'runs', `${name}-${stamp()}`)); if (existsSync(out)) throw new Error(`${relative(cwd, out) || out} already exists. Evidence is never overwritten.`); return out; };
+  if (cmd === 'work') { const name = arg ?? 'notes'; if (!/^[\w.-]+$/.test(name) || name.startsWith('.')) throw new Error('Give the folder a short name, such as WEB-123.'); const root = home(), p = join(root, 'work', name); keepTidy(root); mkdirSync(p, { recursive: true }); console.log(relative(cwd, p) || '.'); return 0; }
+  const folder = (name) => { const out = resolve(o.out ?? join(home(), 'runs', `${name}-${stamp()}`)); if (existsSync(out)) throw new Error(`${relative(cwd, out) || out} already exists. Evidence is never overwritten.`); if (!o.out) keepTidy(home()); return out; };
 
   if (cmd === 'sweep' && o.url) {
     const out = folder('look'), browser = await openBrowser([cwd]); let r;
@@ -172,6 +178,11 @@ async function main() {
     line(!!git.tryGit(cwd, '--version'), `${git.tryGit(cwd, '--version') ?? 'git was not found'}`);
     const top = git.topOf(cwd); line(!!top, top ? `Repository, compared with ${git.baseOf(top) ?? 'nothing: no main branch was found'}` : 'Not in a git repository');
     try { await findPlaywright([cwd]); const b = await openBrowser([cwd]); line(true, `Browser ${b.version()}`); await b.close(); } catch (e) { line(false, e.message.split('\n')[0]); }
+    const extra = (good, t, how) => console.log(`${good ? 'ok  ' : 'none'}  ${t}${good ? '' : `. Optional: ${how}`}`), run = (c, a) => spawnSync(c, a, { encoding: 'utf8', timeout: 15_000 });
+    extra(run('gh', ['auth', 'status']).status === 0, 'GitHub, for pull requests and issues', 'install gh and run gh auth login');
+    const jira = ['JIRA_BASE_URL', 'JIRA_EMAIL', 'JIRA_API_TOKEN'].filter((v) => !process.env[v]);
+    extra(!jira.length && run('python3', ['--version']).status === 0, 'Jira from the command line', jira.length ? `set ${jira.join(', ')}, or sign in through /mcp in Claude Code` : 'qa-jira needs Python 3');
+    extra(!!readApp(join(cwd, 'x')), 'How to start the app, in .exhibit/app.json', 'saves saying it in every case');
     return ok ? 0 : 1;
   }
   throw new Error(`There is no "${cmd}" command. See: exhibit --help`);

@@ -2,4 +2,6 @@ node_modules/
 demo/shop/
 demo/out/
 .exhibit/runs/
+.exhibit/work/
+.exhibit/browser/
 exam/results/

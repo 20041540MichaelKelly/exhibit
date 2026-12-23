@@ -132,7 +132,7 @@ export async function prove(c, { cwd, caseDir, out, runs, onlySweep = false, say
     const strip = ({ dir, ...v }) => v, browsers = await shop.used();
     finished = true;
     return {
-      tool: 'exhibit 0.2.0', started: started.toISOString(), seconds: Math.round((Date.now() - started) / 1000),
+      tool: 'exhibit 0.3.0', started: started.toISOString(), seconds: Math.round((Date.now() - started) / 1000),
       machine: { system: `${platform()} ${release()}`, cores: cpus().length, node: process.version, browser: browsers.join(', ') || null },
       versions: { before: strip(versions.before), after: strip(versions.after) },
       case: c, only: onlySweep ? 'sweep' : null, edges, results, sweep: rest, conclusion: conclude(c, results, edges, rest, onlySweep),

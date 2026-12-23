@@ -12,16 +12,19 @@ The agent decides what to check. The tool decides the verdict, from measurements
 
 | A staff QA engineer… | In Claude Code | The evidence behind it |
 |---|---|---|
+| Takes a ticket or pull request from start to finish | `/exhibit:qa WEB-123` | All of the below |
 | Questions the work before it is built | `/exhibit:before-code` | `exhibit map`: which files keep being trouble |
-| Knows what a change could break | `/exhibit:find-edges` | `exhibit edges`: risky lines, the old rule still sitting in another file, and files that usually change together but did not |
+| Compares what was asked with what was built | `/exhibit:whole-picture` | `qa-context`: the branches, commits and pull requests behind a ticket |
+| Knows what a change could break | `/exhibit:find-edges` | A catalogue of over 200 edge cases, and `exhibit edges`: risky lines, the old rule still sitting in another file, and files that usually change together but did not |
 | Proves a fix, and finds what it broke | `/exhibit:prove-fix` | `exhibit prove`: the same check on old and new code, then the rest of the app's pages, old against new |
-| Finds bugs nobody reported | `/exhibit:explore` | `exhibit sweep`: covered buttons, "NaN" on the page, failed requests, sideways scrolling, unreadable text |
+| Finds bugs nobody reported | `/exhibit:explore` | A real browser, driven by hand, and `exhibit sweep`: covered buttons, "NaN" on the page, failed requests, sideways scrolling, unreadable text |
 | Finds the cause, not only the symptom | part of `prove-fix` | `exhibit origin`: the commit that brought the bug in |
-| Keeps old bugs fixed | on each release | `exhibit regress`: every bug ever proven, checked again |
+| Writes bugs up so they get fixed | `/exhibit:file-bugs` | `qa-jira`: looks for the same bug first, and sends nothing until you say so |
+| Keeps old bugs fixed | `/exhibit:write-tests` | `exhibit regress`: every bug ever proven, checked again |
 | Decides where to spend effort | `/exhibit:strategy` | `exhibit lessons`: what the bugs so far have in common |
 | Says whether to ship, and stands over it | `/exhibit:sign-off` | `exhibit signoff`: refuses advice that the evidence contradicts |
 
-Or hand it the lot: "Have **staff-qa** look at this".
+Or say it in your own words: "Have **staff-qa** look at this". It has two helpers, **browser-explorer** and **test-author**, for the parts that make a lot of noise.
 
 ## Is it really staff level?
 
@@ -72,6 +75,30 @@ Needs Node 22 and git. Checks on a page also need Playwright.
 
 Then ask in your own words, or use one of the commands above. To update: `claude plugin marketplace update exhibit`, then `claude plugin update exhibit@exhibit`.
 
+### Jira and GitHub, if you use them
+
+Neither is needed. A ticket pasted into the chat works too.
+
+- **GitHub:** `gh auth login`.
+- **Jira:** run `/mcp` in Claude Code and sign in to `plugin:exhibit:atlassian`. To attach pictures as well, set `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN`.
+- **The browser** it drives by hand is your installed Google Chrome.
+
+`/exhibit:doctor` says what is set up and what is not. **Nothing is posted to Jira or GitHub until you have seen it and said yes.** You can switch that off for bugs in the plugin's settings.
+
+### Coming from Edgehound
+
+Edgehound is now part of Exhibit, history included. Remove the old plugin, so that you do not have two of everything: `claude plugin uninstall edgehound`.
+
+| Before | Now |
+|---|---|
+| `/edgehound:qa` | `/exhibit:qa` |
+| `/edgehound:review-ticket` | `/exhibit:before-code` |
+| `/edgehound:review-pr` | `/exhibit:qa #42 --read-only` |
+| `/edgehound:explore` | `/exhibit:explore` |
+| `/edgehound:doctor` | `/exhibit:doctor` |
+| `qa-jira create …` sent straight away | It shows what it would send. Add `--send` |
+| `.qa/` | `.exhibit/work/`, kept out of commits |
+
 ## Use it without an agent
 
 ```bash
@@ -108,7 +135,6 @@ Every run writes `report.html` (one file, opens anywhere), `report.md` (for the 
 
 | | Question |
 |---|---|
-| [Edgehound](https://github.com/20041540MichaelKelly/edgehound) | What edge cases does this Jira ticket hide? |
 | **Exhibit** | Is it right, can you show me, and should it ship? |
 | Watertight | Do this pull request's own tests prove anything? |
 | Seaworthy | Which pull requests can merge, and in what order? |

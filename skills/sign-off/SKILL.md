@@ -35,4 +35,6 @@ Judgement on top of evidence, with the two kept visibly apart.
    `before` is true if the problem was there before this change. `advice` is `ship`, `ship-and-follow-up` or `do-not-ship`.
 6. **Check it:** `exhibit signoff .exhibit/signoff.json`. It refuses advice to ship that a run contradicts, evidence for older code, and edited evidence. It copies the gaps from the runs, so they cannot be left out, and writes `signoff.md`. If it refuses, change the advice or get the evidence. Do not word your way round it.
 
+To file what was found, go on to `file-bugs`. To post the result on a pull request, show the text first and use `gh pr comment` only when they say yes. Never approve or block a pull request on someone's behalf.
+
 Never write that something has no bugs. Write what was tried and what happened. You advise; a person decides, and a person accepts the risk.

@@ -7,6 +7,7 @@ argument-hint: "[ticket, file, or a description in your own words]"
 
 The cheapest bug to fix is the one in the sentence. A ticket is a starting point: the person's own words here are just as good.
 
+0. **Read all of it.** For a Jira ticket: `qa-jira get WEB-123`, or the Atlassian tools. Comments count, because decisions are made there. `qa-context WEB-123` shows whether someone has already started. If they have, use `whole-picture` to compare.
 1. **Say it back.** One sentence: who wants what, and why. If you cannot, that is the first problem.
 2. **Look at what exists.** Find the code this will touch. `exhibit map` shows whether it has been trouble before. Look for a rule that is already written down somewhere else: a help page, a contract, an old test.
 3. **Turn it into examples with real values.** "Large files are refused" hides ten questions. "A 25 MB file is accepted, and one byte more is refused with the message …" hides none. Cover the ordinary case, each side of every limit, and the case where the answer is no.
@@ -23,9 +24,9 @@ The cheapest bug to fix is the one in the sentence. A ticket is a starting point
 ## Give back
 
 - **Ready, or not yet**, and the one thing that decides it.
-- **Acceptance criteria**, numbered `AC1`, `AC2`…, each with its example. Each must be able to fail. They go straight into a case's `criteria`.
+- **Acceptance criteria**, numbered `AC1`, `AC2`…, each with its example. Use Given / When / Then if the team does. Keep what they meant, and mark what you added. Each must be able to fail. They go straight into a case's `criteria`.
 - **Questions**, at most five, the most expensive first. Offer the answer you would assume, so a quick "yes" is enough.
 - **How each will be checked**, and at which level. Prefer the cheapest one that would really catch it: types, a unit test, a request, the page.
 - **The risk you would watch.**
 
-Do not pad. A small change may need two criteria and no questions. If they want it kept, write it to `.exhibit/plans/<id>.md`.
+Do not pad. A small change may need two criteria and no questions. If they want it kept, write it to `.exhibit/plans/<id>.md`. To put it on the ticket, show the exact comment first and send it only when they say yes.
