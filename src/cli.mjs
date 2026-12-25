@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
+import { leaveNothing } from './command.mjs';
 import * as git from './git.mjs';
 import { readApp, readCase } from './case.mjs';
 import { pairs } from './edges.mjs';
@@ -69,6 +70,7 @@ const START = (id) => ({
 });
 
 async function main() {
+  leaveNothing();
   const { values: o, positionals: [cmd, arg] } = parseArgs({ allowPositionals: true, options: { before: { type: 'string' }, after: { type: 'string' }, json: { type: 'boolean' }, runs: { type: 'string' }, out: { type: 'string' }, strict: { type: 'boolean' }, url: { type: 'string' }, good: { type: 'string' }, bad: { type: 'string' }, check: { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
   const cwd = process.cwd(), need = (what) => { if (!arg) throw new Error(`Say which ${what}. See: exhibit --help`); return arg; };
   if (o.help || !cmd) { console.log(HELP); return 0; }

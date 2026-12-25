@@ -1,6 +1,6 @@
 {
   "name": "exhibit",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "A staff-level QA engineer for Claude Code. Joins tickets, pull requests and code into one picture, questions work before it is built, proves fixes on the old and new code, hunts edge cases in a real browser, writes up bugs, locks fixes in with tests, and signs off with evidence anyone can check.",
   "author": {
     "name": "Michael Kelly",

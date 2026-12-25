@@ -2,10 +2,10 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { cpus, platform, release, tmpdir } from 'node:os';
+import { cpus, platform, release } from 'node:os';
 import { join, resolve } from 'node:path';
 import * as git from './git.mjs';
-import { command, sh } from './command.mjs';
+import { born, command, folder, sh } from './command.mjs';
 import { http } from './http.mjs';
 import { ENGINES, openBrowser, page } from './page.mjs';
 import { compare, decode, encode } from './png.mjs';
@@ -19,7 +19,7 @@ const freePort = () => new Promise((ok, no) => { const s = createServer(); s.on(
 
 async function startApp(serve, dir, env) {
   const port = await freePort(), url = `http://127.0.0.1:${port}/`; let log = '', gone = null;
-  const p = spawn('sh', ['-c', serve.command], { cwd: resolve(dir, serve.cwd ?? '.'), detached: true, env: { ...process.env, ...env, ...serve.env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = born(spawn('sh', ['-c', serve.command], { cwd: resolve(dir, serve.cwd ?? '.'), detached: true, env: { ...process.env, ...env, ...serve.env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] }));
   for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { if (log.length < 1e6) log += d; });
   p.on('exit', (code) => { gone = code ?? 'a signal'; });
   const closed = new Promise((r) => p.on('close', r));
@@ -34,7 +34,7 @@ async function startApp(serve, dir, env) {
 
 // A place to work in: it opens browsers when first needed and cleans up everything it made.
 export function workshop({ cwd, top, redact = [], say = () => {} }) {
-  const work = mkdtempSync(join(tmpdir(), 'exhibit-')), red = redactor(redact), open = {}, folders = [];
+  const work = folder('exhibit-'), red = redactor(redact), open = {}, folders = [];
   const shop = {
     work, red,
     browser: (engine = 'chromium') => (open[engine] ??= openBrowser([...folders, top, cwd].filter(Boolean), engine)),
@@ -132,7 +132,7 @@ export async function prove(c, { cwd, caseDir, out, runs, onlySweep = false, say
     const strip = ({ dir, ...v }) => v, browsers = await shop.used();
     finished = true;
     return {
-      tool: 'exhibit 0.3.1', started: started.toISOString(), seconds: Math.round((Date.now() - started) / 1000),
+      tool: 'exhibit 0.3.2', started: started.toISOString(), seconds: Math.round((Date.now() - started) / 1000),
       machine: { system: `${platform()} ${release()}`, cores: cpus().length, node: process.version, browser: browsers.join(', ') || null },
       versions: { before: strip(versions.before), after: strip(versions.after) },
       case: c, only: onlySweep ? 'sweep' : null, edges, results, sweep: rest, conclusion: conclude(c, results, edges, rest, onlySweep),

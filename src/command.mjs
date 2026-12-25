@@ -1,12 +1,26 @@
 // Runs a command in one version of the code and measures what came out.
 import { spawn } from 'node:child_process';
-import { resolve } from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { check, CannotMeasure, dig } from './expect.mjs';
+
+// What is running and what was made, so that being stopped half way leaves neither behind.
+const live = new Set(), made = new Set();
+export function born(p) { live.add(p.pid); p.on('exit', () => live.delete(p.pid)); return p; }
+export function folder(prefix) { const d = mkdtempSync(join(tmpdir(), prefix)); made.add(d); return d; }
+export function leaveNothing() {
+  for (const [s, n] of [['SIGHUP', 1], ['SIGINT', 2], ['SIGTERM', 15]]) process.on(s, () => {
+    for (const pid of live) try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ }
+    for (const d of made) try { rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* something in it is still closing */ }
+    process.exit(128 + n);
+  });
+}
 
 const LIMIT = 2_000_000;
 export function sh(command, { cwd, env, stdin = '', timeout = 120_000 } = {}) {
   return new Promise((done) => {
-    const started = performance.now(), p = spawn('sh', ['-c', command], { cwd, env: { ...process.env, ...env }, detached: true });
+    const started = performance.now(), p = born(spawn('sh', ['-c', command], { cwd, env: { ...process.env, ...env }, detached: true }));
     let stdout = '', stderr = '', timedOut = false;
     p.stdout.on('data', (d) => { if (stdout.length < LIMIT) stdout += d; });
     p.stderr.on('data', (d) => { if (stderr.length < LIMIT) stderr += d; });
