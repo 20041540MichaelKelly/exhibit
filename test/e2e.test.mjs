@@ -1,7 +1,7 @@
 // Whole runs against small git repositories. No browser is needed here; demo/run.sh covers that.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,6 +17,16 @@ function repo(t) {
 const run = "node -e \"import('./add.mjs').then(m => console.log(m.add(2, 1)))\"";
 const theCase = (more = {}) => ({ id: 'add', title: 'It takes away', before: { ref: 'main' }, after: { ref: 'WORKTREE' }, checks: [{ id: 'sum', title: 'Two and one is three', role: 'fix', kind: 'command', run, symptom: [{ that: 'stdout', is: '1' }], expect: [{ that: 'stdout', is: '3' }] }], ...more });
 const save = (dir, c) => writeFileSync(join(dir, 'case.json'), JSON.stringify(c));
+
+test('stopped half way, it leaves nothing running and nothing behind', async (t) => {
+  const dir = repo(t), own = mkdtempSync(join(tmpdir(), 'exhibit-own-')), pid = join(own, 'pid'); t.after(() => rmSync(own, { recursive: true, force: true }));
+  const c = theCase(); c.checks[0].run = `node -e "require('fs').writeFileSync('${pid}', String(process.pid)); setInterval(() => {}, 1e6)"`; save(dir, c);
+  const p = spawn('node', [CLI, 'prove', 'case.json', '--out', 'out'], { cwd: dir, env: { ...process.env, TMPDIR: own }, stdio: 'ignore' });
+  for (let i = 0; !existsSync(pid) && i < 200; i++) await new Promise((r) => setTimeout(r, 100));
+  const child = readFileSync(pid, 'utf8'), ended = new Promise((r) => p.on('exit', r)); p.kill('SIGTERM');
+  assert.equal(await ended, 143); await new Promise((r) => setTimeout(r, 200));
+  assert.match(spawnSync('ps', ['-o', 'stat=', '-p', child], { encoding: 'utf8' }).stdout.trim(), /^(Z.*)?$/); assert.deepEqual(readdirSync(own).filter((f) => f.startsWith('exhibit-')), []);
+});
 
 test('uncommitted work can be proven without touching the repository', (t) => {
   const dir = repo(t); writeFileSync(join(dir, 'sum.mjs'), 'export const add = (a, b) => a + b;\n'); writeFileSync(join(dir, 'add.mjs'), "export { add } from './sum.mjs';\n"); save(dir, theCase());
