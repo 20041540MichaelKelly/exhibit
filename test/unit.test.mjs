@@ -108,6 +108,14 @@ test('edge cases come from what the change touched', () => {
   assert.deepEqual(kinds('src/a.test.js', ['if (x > 3) {}']), []);
   assert.deepEqual(kinds('package-lock.json', ['"x": 10']), []);
 });
+test('making something in memory is not saving it, and rounding is not always money', () => {
+  for (const l of ['list.push(x);', 'const el = document.createElement("p");', 'createHash("sha1")', 'this.createOption(flags)', 'const o = Object.create(null);', 'send(payload(x))', 'parent.insertBefore(a, b)', 'createRoot(el)']) assert.ok(!kinds('a.js', [l]).includes('twice'), l);
+  for (const l of ['await db.order.create({ data })', 'createOrder(cart)', 'savePost(draft)', 'chargeCard(id)', 'pay(bill)', 'fetch(url, { method: "POST" })', 'createApplication(form)', 'function createInvoice(x) {', 'insert_row(x)']) assert.ok(kinds('a.js', [l]).includes('twice'), l);
+  assert.ok(kinds('a.go', ['s.CreateOrder(ctx, o)']).includes('twice')); assert.ok(kinds('a.py', ['cur.execute("INSERT INTO a VALUES (1)")']).includes('twice'));
+  assert.deepEqual(kinds('a.ts', ['return `${Math.round(ms / w)}w`;']), ['rounding']);
+  assert.deepEqual(kinds('a.ts', ['return Math.round(price * 1.23);']), ['money']); assert.deepEqual(kinds('a.ts', ['const due = lineTotal / 3;']), ['money']);
+  assert.ok(!kinds('a.ts', ['const syntax = a / b;']).includes('money'));
+});
 test('an edge case keeps its name when lines move', () => {
   const id = (n) => edgesIn(diff('a.js', [...Array(n).fill('let z'), 'if (q > 10) {}']))[0].id; assert.equal(id(0), id(7));
 });
